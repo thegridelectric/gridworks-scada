@@ -28,7 +28,6 @@ from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatCha
 from actors.hp_boss.sensing import DEFROST_SIGNATURES
 from actors.hydronic.cold import ColdJudgmentNode
 from actors.hydronic.shared import buffer_fresh
-from actors.hydronic.store_temps import scrub_and_fill_store_temps
 from sema_to_dc import zero_ten_power_on_volts_times_ten
 
 
@@ -703,48 +702,8 @@ class House0Hydronic(ColdJudgmentNode):
             val = 0
         return  val / 1000
 
-    def fill_missing_store_temps(self) -> None:
-        """Scrub implausible store layers and fill the missing ones from
-        below (`store_temps.scrub_and_fill_store_temps`)."""
-        all_store_layers = []
-        for tank_idx in sorted(self.layout.store_tanks):
-            tank = self.layout.store_tanks[tank_idx]
-            all_store_layers.extend([tank.depth1, tank.depth2, tank.depth3])
-        scrub_and_fill_store_temps(
-            self.data.latest_temperatures_f, all_store_layers, HCN.store_cold_pipe
-        )
-
-    def get_temperatures(self) -> None:
-        """
-        1. Updates data.latest_temperatures_f with data from latest_channel_values
-        2. Updates buffer_available state
-        3. Scrubs implausible tank layers (not buffer) and fills the missing
-           ones from below, on every pass
-        """
-
-        temps: dict[str, float] = {}
-
-        for ch_name in self.temperature_channel_names:
-            try:
-                temperature = self.channel_temperature(ch_name)
-            except Exception as e:
-                note = f"Temperature conversion failed for {ch_name}: {e}"
-                self.log(note)
-                self.send_warning(summary=note, details="")  
-                continue
-            if temperature is None:
-                continue
-
-            temps[ch_name] = round(temperature.f, 1)
-
-        self.data.latest_temperatures_f = temps
-
-        self.fill_missing_store_temps()
-
-        self.data.latest_temperatures_f = dict(sorted(self.data.latest_temperatures_f.items()))
-
     def missing_buffer_temperatures(self) -> list[str]:
-        """The buffer channels the last get_temperatures could not read,
+        """The buffer channels the raw Fahrenheit snapshot does not have,
         sorted; empty when the buffer is available."""
         return sorted(set(HCN.buffer.effective) - set(self.data.latest_temperatures_f))
 

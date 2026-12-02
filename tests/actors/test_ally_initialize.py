@@ -1,6 +1,7 @@
 """The ally awaits its inputs. `initialize` is the ally's only Initializing
 judgment: it awaits the first forecast and the first fresh buffer, then
-judges once. Until then a contract puts the ally in Initializing with
+judges once. The Fahrenheit snapshot is already on the data path.
+Until then a contract puts the ally in Initializing with
 SuitUp sent and the heat pump not on, and neither the main loop nor a second
 contract judges. The scada's startup order holds the announcement back
 until the first forecast, so an LTN that has no layout.lite cannot offer

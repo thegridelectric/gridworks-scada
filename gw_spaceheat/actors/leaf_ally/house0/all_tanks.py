@@ -236,7 +236,6 @@ class AllTanksLeafAlly(House0Hydronic):
         then the actuators. The scada answered the offer; the ally has
         nothing to decide about data."""
         self.log("Waking up")
-        self.get_temperatures()
         self._send_to(self.primary_scada, SuitUp(ToNode=CoreNodeNames.primary_scada, FromNode=self.name))
 
         #  Dormant -> Initializing
@@ -269,20 +268,17 @@ class AllTanksLeafAlly(House0Hydronic):
     async def initialize(self) -> None:
         """The ally's only Initializing judgment: once the first heating
         forecast and the first fresh buffer are in, and the ally is still
-        Initializing, read the temperatures and judge."""
+        Initializing, judge."""
         await self.data.first_forecast.wait()
         await self.data.buffer_fresh_once.wait()
         if self.state != LeafAllyAllTanksState.Initializing:
             return
-        self.get_temperatures()
         self.engage_brain()
 
     def engage_brain(self) -> None:
         self.log(f"State: {self.state}")
         if self.state not in [LeafAllyAllTanksState.Dormant, 
                               LeafAllyAllTanksState.HpOffNonElectricBackup]:
-            self.get_temperatures()
-
             if self.state == LeafAllyAllTanksState.Initializing:
                 if self.data.heating_forecast is None:
                     self.send_warning(

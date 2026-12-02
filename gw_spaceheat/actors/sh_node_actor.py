@@ -14,6 +14,7 @@ from gwproactor import Actor
 from gwproto import Message
 
 from actors.config import ScadaSettings
+from actors.hydronic.store_temps import temperature_channel_names
 from actors.scada_data import ScadaData
 from gwsproto.conversions.temperature import Temperature
 from gwsproto.data_classes.hydronic_layout import HydronicLayout
@@ -61,20 +62,19 @@ class ShNodeActor(Actor, ABC):
             )
         super().__init__(name, services)
         self.timezone = pytz.timezone(self.ops.Tariff.TimezoneStr)
-        # set temperature_channel_names
-        self.tank_temp_channel_names = list(HCN.buffer.effective)
-        for tank_idx in sorted(self.layout.store_tanks):
-            tank = self.layout.store_tanks[tank_idx]
-            self.tank_temp_channel_names.extend([tank.depth1, tank.depth2, tank.depth3])
-
-        self.pipe_temp_channel_names = [
+        self.temperature_channel_names = temperature_channel_names(self.layout)
+        pipes = {
             HCN.hp_ewt, HCN.hp_lwt,
-             HCN.dist_swt, HCN.dist_rwt, 
-            HCN.buffer_cold_pipe, HCN.buffer_hot_pipe, 
+            HCN.dist_swt, HCN.dist_rwt,
+            HCN.buffer_cold_pipe, HCN.buffer_hot_pipe,
             HCN.store_cold_pipe, HCN.store_hot_pipe,
+        }
+        self.pipe_temp_channel_names = [
+            name for name in self.temperature_channel_names if name in pipes
         ]
-
-        self.temperature_channel_names =  self.tank_temp_channel_names + self.pipe_temp_channel_names
+        self.tank_temp_channel_names = [
+            name for name in self.temperature_channel_names if name not in pipes
+        ]
 
         self.setpoints_at_onpeak_start: dict[SpaceheatName, Temperature] = {}
 

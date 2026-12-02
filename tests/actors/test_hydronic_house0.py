@@ -2,7 +2,7 @@
 pairs. Choreography: every command lands on the right relay from the boss,
 with the right event, and nothing is sent by a caller who is not the boss.
 Judgment: the pure readers (energy, power, defrost, store flow) and the
-temperature pass (`get_temperatures` with the shared store scrub-and-fill)
+temperature pass (one key per reading, store scrub on a tank layer)
 pinned on the sim channels."""
 
 import time
@@ -368,9 +368,12 @@ def f_x100(f: float) -> int:
     return round(f * 100)
 
 
-def test_get_temperatures_converts_every_layer(
-    actor: House0Hydronic,
-) -> None:
+def note(actor: House0Hydronic, *channels: str) -> None:
+    for channel in channels:
+        actor.data.note_temperature_reading(channel)
+
+
+def test_a_reading_converts_that_key_only(actor: House0Hydronic) -> None:
     buffer = HCN.buffer
     tank = actor.layout.store_tanks[1]
     for ch, f in (
@@ -382,27 +385,29 @@ def test_get_temperatures_converts_every_layer(
         (tank.depth3, 150.0),
     ):
         actor.data.latest_channel_values[ch] = f_x100(f)
-    actor.get_temperatures()
+        note(actor, ch)
     temps = actor.data.latest_temperatures_f
     assert temps[buffer.depth1] == 150.0 and temps[buffer.depth3] == 130.0
     assert temps[tank.depth1] == 160.0 and temps[tank.depth3] == 150.0
-    assert list(temps) == sorted(temps)
+
+    actor.data.latest_channel_values[tank.depth3] = f_x100(121.0)
+    note(actor, tank.depth3)
+    assert actor.data.latest_temperatures_f[tank.depth3] == 121.0
+    assert actor.data.latest_temperatures_f[tank.depth1] == 160.0
+    assert actor.data.latest_temperatures_f[buffer.depth1] == 150.0
 
 
-def test_get_temperatures_leaves_a_missing_buffer_layer_out(
-    actor: House0Hydronic,
-) -> None:
+def test_a_none_reading_drops_a_buffer_key(actor: House0Hydronic) -> None:
     """A layer with no value is left out of the temperatures, never filled
     in; whether the scada can judge the buffer is `buffer_fresh`'s question,
     asked of the read times, not of the values."""
     buffer = HCN.buffer
     actor.data.latest_channel_values[buffer.depth1] = f_x100(150.0)
-    actor.data.latest_channel_values[buffer.depth2] = None
-    actor.get_temperatures()
-    assert (
-        buffer.depth2 not in actor.data.latest_temperatures_f
-    )  # the buffer is never filled in
-    assert actor.missing_buffer_temperatures() == [buffer.depth2, buffer.depth3]
+    note(actor, buffer.depth1)
+    actor.data.latest_channel_values[buffer.depth1] = None
+    note(actor, buffer.depth1)
+    assert buffer.depth1 not in actor.data.latest_temperatures_f
+    assert actor.missing_buffer_temperatures() == sorted(buffer.effective)
 
 
 def test_missing_buffer_temperatures_names_each_absent_layer(actor: House0Hydronic) -> None:
@@ -410,20 +415,19 @@ def test_missing_buffer_temperatures_names_each_absent_layer(actor: House0Hydron
     buffer = HCN.buffer
     for name in buffer.effective:
         actor.data.latest_channel_values[name] = None
-    actor.get_temperatures()
+        note(actor, name)
     assert actor.missing_buffer_temperatures() == sorted(buffer.effective)
     for name in buffer.effective:
         actor.data.latest_channel_values[name] = f_x100(120.0)
-    actor.get_temperatures()
+        note(actor, name)
     assert actor.missing_buffer_temperatures() == []
 
 
-def test_missing_store_layers_fill_from_the_layer_below(actor: House0Hydronic) -> None:
+def test_a_missing_store_layer_is_filled_on_the_snapshot(actor: House0Hydronic) -> None:
     tank = actor.layout.store_tanks[1]
-    actor.data.latest_channel_values[tank.depth1] = None  # missing
     actor.data.latest_channel_values[tank.depth2] = f_x100(140.0)
     actor.data.latest_channel_values[tank.depth3] = f_x100(131.0)
-    actor.get_temperatures()
+    note(actor, tank.depth2, tank.depth3)
     temps = actor.data.latest_temperatures_f
     assert temps[tank.depth1] == 140.0  # stratified: no colder than the layer below
     assert temps[tank.depth2] == 140.0 and temps[tank.depth3] == 131.0
@@ -433,28 +437,34 @@ def test_below_floor_store_temp_is_dropped_and_filled_from_the_coldest_layer(
     actor: House0Hydronic,
 ) -> None:
     tank = actor.layout.store_tanks[1]
-    actor.data.latest_channel_values[tank.depth1] = None
     actor.data.latest_channel_values[tank.depth2] = f_x100(140.0)
-    actor.data.latest_channel_values[tank.depth3] = f_x100(
-        20.0
-    )  # below MIN_VALID_TANK_TEMP_F: a fault
-    actor.get_temperatures()
+    actor.data.latest_channel_values[tank.depth3] = f_x100(20.0)  # a fault
+    note(actor, tank.depth2, tank.depth3)
     temps = actor.data.latest_temperatures_f
-    assert (
-        temps[tank.depth3] == 140.0
-    )  # no store-cold-pipe in the sim: the coldest reporting layer
+    assert temps[tank.depth3] == 140.0  # no store-cold-pipe: the coldest reporting layer
     assert temps[tank.depth2] == 140.0
     assert temps[tank.depth1] == 140.0
 
 
-def test_implausible_store_temp_is_scrubbed_even_when_every_layer_reports(
-    actor: House0Hydronic,
-) -> None:
+def test_implausible_store_temp_is_scrubbed_on_the_snapshot(actor: House0Hydronic) -> None:
     tank = actor.layout.store_tanks[1]
     for ch, f in ((tank.depth1, 250.0), (tank.depth2, 140.0), (tank.depth3, 130.0)):
         actor.data.latest_channel_values[ch] = f_x100(f)
-    actor.get_temperatures()
+        note(actor, ch)
     assert actor.data.latest_temperatures_f[tank.depth1] == 140.0
+
+
+def test_a_cooling_tank_updates_while_no_controller_reads(actor: House0Hydronic) -> None:
+    """The snapshot follows the tank with no get_temperatures call. That is
+    the dormant case: neither controller is looping."""
+    tank = actor.layout.store_tanks[1]
+    for ch, f in ((tank.depth1, 160.0), (tank.depth2, 150.0), (tank.depth3, 140.0)):
+        actor.data.latest_channel_values[ch] = f_x100(f)
+        note(actor, ch)
+    actor.data.latest_channel_values[tank.depth1] = f_x100(148.0)
+    note(actor, tank.depth1)
+    assert actor.data.latest_temperatures_f[tank.depth1] == 148.0
+    assert actor.data.latest_temperatures_f[tank.depth3] == 140.0
 
 
 def test_a_summer_store_at_basement_ambient_is_water(actor: House0Hydronic) -> None:
@@ -462,7 +472,7 @@ def test_a_summer_store_at_basement_ambient_is_water(actor: House0Hydronic) -> N
     tank = actor.layout.store_tanks[1]
     for ch, f in ((tank.depth1, 61.0), (tank.depth2, 61.6), (tank.depth3, 60.2)):
         actor.data.latest_channel_values[ch] = f_x100(f)
-    actor.get_temperatures()
+        note(actor, ch)
     temps = actor.data.latest_temperatures_f
     assert (temps[tank.depth1], temps[tank.depth2], temps[tank.depth3]) == (
         61.0,
@@ -475,7 +485,7 @@ def test_a_store_with_no_valid_reading_stays_empty(actor: House0Hydronic) -> Non
     tank = actor.layout.store_tanks[1]
     for ch in (tank.depth1, tank.depth2, tank.depth3):
         actor.data.latest_channel_values[ch] = None
-    actor.get_temperatures()
+        note(actor, ch)
     assert not any(
         ch in actor.data.latest_temperatures_f
         for ch in (tank.depth1, tank.depth2, tank.depth3)

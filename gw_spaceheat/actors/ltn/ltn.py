@@ -881,12 +881,14 @@ class Ltn(PrimeActor):
 
     def fill_missing_store_temps(self) -> None:
         """Scrub implausible store layers and fill the missing ones from
-        below (`store_temps.scrub_and_fill_store_temps`, the pass the
-        scada runs too)."""
+        below (`store_temps.scrub_and_fill_store_temps`, the pass a
+        house0 judgment and the usable-energy calculation apply to a copy)."""
         all_store_layers = sorted(
             [x for x in self.tank_temp_channel_names if "tank" in x]
         )
-        scrub_and_fill_store_temps(self.latest_temps_f, all_store_layers, HCN.store_cold_pipe)
+        self.latest_temps_f = scrub_and_fill_store_temps(
+            self.latest_temps_f, all_store_layers, HCN.store_cold_pipe
+        )
         self.latest_temps_f = {
             k: self.latest_temps_f[k] for k in sorted(self.latest_temps_f)
         }

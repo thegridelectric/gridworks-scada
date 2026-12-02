@@ -1014,7 +1014,7 @@ class DerivedGenerator(ShNodeActor):
             self.log("Skipping energy update: heating_forecast not yet available")
             return None
 
-        latest_temps_f = self.data.latest_temperatures_f.copy()
+        latest_temps_f = self.data.latest_temperatures_f
 
         # The vessels the mode discharges: every store tank, or the buffer
         # alone, each GALLONS_PER_TANK.

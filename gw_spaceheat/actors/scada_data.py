@@ -30,6 +30,8 @@ from gwsproto.property_format import LeftRightDotStr, SpaceheatName
 
 
 from actors.config import DEFAULT_OPS_PARAMS_FILE
+from actors.hydronic.store_temps import scrub_and_fill_store_temps, store_layer_names, temperature_channel_names
+from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from sema_to_dc import OperationalParams, decode_operational_params
 
 
@@ -139,6 +141,9 @@ class ScadaData:
         # name; read through last_real_value.
         self.last_real_channel_values: Dict[str, int] = {}
         self.latest_temperatures_f: Dict[str, float] = {}
+        self._temperature_channels = set(temperature_channel_names(hardware_layout))
+        self._store_layers = store_layer_names(hardware_layout.store_tanks)
+        self._store_layer_set = set(self._store_layers)
         # Two one-shot readiness facts the leaf ally awaits before its first
         # judgment: the derived generator sets first_forecast when it stores
         # its first heating forecast; the scada sets buffer_fresh_once the
@@ -196,6 +201,51 @@ class ScadaData:
             self.last_real_channel_values[channel_name] = self.latest_channel_values[channel_name]
         self.latest_channel_values[channel_name] = None
         self.latest_channel_unix_ms[channel_name] = None
+        self.note_temperature_reading(channel_name)
+
+    def note_temperature_reading(self, channel_name: str) -> list[str]:
+        """Set or drop this one key in latest_temperatures_f.
+
+        A value converts and replaces that key. None, or a value that does
+        not convert, drops it. A store layer then re-runs the store scrub
+        on the shared dict, filling a missing layer from the one below.
+        Any other channel is ignored. Returns a note when conversion fails."""
+        if channel_name not in self._temperature_channels:
+            return []
+        notes: list[str] = []
+        raw = self.latest_channel_values.get(channel_name)
+        if raw is None:
+            self.latest_temperatures_f.pop(channel_name, None)
+        else:
+            try:
+                temperature = self.layout.channel_registry.temperature(channel_name, raw)
+            except Exception as e:
+                notes.append(f"Temperature conversion failed for {channel_name}: {e}")
+                self.latest_temperatures_f.pop(channel_name, None)
+            else:
+                self.latest_temperatures_f[channel_name] = round(temperature.f, 1)
+        if channel_name in self._store_layer_set:
+            self._rescrub_store()
+        return notes
+
+    def _rescrub_store(self) -> None:
+        """Rebuild the store layers from the readings that are still live,
+        then fill the gaps. Previously filled layers are not readings."""
+        kept = {
+            name: value
+            for name, value in self.latest_temperatures_f.items()
+            if name not in self._store_layer_set
+        }
+        for layer in self._store_layers:
+            if self.latest_channel_values.get(layer) is None:
+                continue
+            value = self.latest_temperatures_f.get(layer)
+            if value is None:
+                continue
+            kept[layer] = value
+        self.latest_temperatures_f = scrub_and_fill_store_temps(
+            kept, self._store_layers, HCN.store_cold_pipe
+        )
 
     def last_real_value(self, channel_name: str) -> Optional[int]:
         """The channel's last reading that carried a value, whatever its

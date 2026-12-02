@@ -727,6 +727,7 @@ class Scada(PrimeActor, ScadaInterface):
             self._data.latest_channel_unix_ms[
                 ch.Name
             ] = payload.ScadaReadTimeUnixMsList[-1]
+            self._note_temperature_reading(ch.Name)
 
     def process_break_service_contract(
         self, from_node: ShNode, payload: BreakServiceContract
@@ -983,6 +984,7 @@ class Scada(PrimeActor, ScadaInterface):
         self._data.recent_channel_unix_ms[ch.Name].append(payload.ScadaReadTimeUnixMs)
         self._data.latest_channel_values[ch.Name] = payload.Value
         self._data.latest_channel_unix_ms[ch.Name] = payload.ScadaReadTimeUnixMs
+        self._note_temperature_reading(ch.Name)
         self.note_reading_for_buffer_fresh()
         self._forward_single_reading(payload)
         self.forward_to_channel_subscribers(from_node, ch.Name, payload)
@@ -1017,6 +1019,7 @@ class Scada(PrimeActor, ScadaInterface):
             )
             self._data.latest_channel_values[ch.Name] = payload.ValueList[idx]
             self._data.latest_channel_unix_ms[ch.Name] = payload.ScadaReadTimeUnixMs
+            self._note_temperature_reading(ch.Name)
             # Posts to the derived generator
             capturer = self._layout.parent_node(ch.captured_by_node) if channel_name in self._layout.data_channels else self.node
             if (
@@ -1624,6 +1627,11 @@ class Scada(PrimeActor, ScadaInterface):
                     MessageCreatedMs=int(time.time() * 1000),
                 ),
             )
+
+    def _note_temperature_reading(self, channel_name: str) -> None:
+        """Update that one Fahrenheit key, and rescrub the store when it is a tank layer."""
+        for note in self._data.note_temperature_reading(channel_name):
+            self.log(note)
 
     def buffer_fresh(self) -> bool:
         """The channels the family's control needs to judge the buffer are
