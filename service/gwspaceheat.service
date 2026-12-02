@@ -8,6 +8,7 @@ Restart=always
 User=pi
 Environment=VIRTUAL_ENV=/home/pi/gridworks-scada/.venv
 Environment=PYTHONPATH=/home/pi/gridworks-scada/gw_spaceheat
+Environment=PYTHONFAULTHANDLER=1
 Environment=SCADA_RUNNING_AS_SERVICE=1
 ExecStart=/home/pi/gridworks-scada/.venv/bin/python \
     /home/pi/gridworks-scada/gw_spaceheat/gws run \
