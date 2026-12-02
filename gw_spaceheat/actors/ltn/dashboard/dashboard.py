@@ -1,5 +1,6 @@
 import time
 
+from datetime import tzinfo
 from typing import Optional
 
 import rich
@@ -20,6 +21,7 @@ class Dashboard:
     def __init__(self,
         settings: DashboardSettings,
         ltn_g_node_alias: str,
+        timezone: tzinfo,
         data_channels: ChannelRegistry,
         logger: LoggerOrAdapter,
         thermostat_names: list[str] = [],
@@ -44,6 +46,7 @@ class Dashboard:
         self.displays = Displays(
             self.settings,
             self.short_name,
+            timezone,
             self.channels,
             self.hack_hp.state_q
         )
