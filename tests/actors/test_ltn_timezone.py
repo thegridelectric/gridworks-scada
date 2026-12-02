@@ -3,6 +3,8 @@ loads, the same place the scada reads it; there is no LTN setting for it."""
 import json
 from pathlib import Path
 
+from gwproactor_test.certs import copy_keys, uses_tls
+
 from actors.ltn.config import LtnSettings
 from ltn_app import LtnApp
 from weather_source import WeatherSourceKind
@@ -20,6 +22,8 @@ def test_ltn_zone_is_the_tariff_zone(tmp_path: Path) -> None:
     settings.paths.operational_params = ops_path
     settings.paths.mkdirs()
     settings.weather_source = WeatherSourceKind.Sim
+    if uses_tls(settings):
+        copy_keys(str(settings.paths.name), settings)
     app = LtnApp(app_settings=settings)
     app.instantiate()
     assert app.ltn.timezone.zone == "America/Chicago"
