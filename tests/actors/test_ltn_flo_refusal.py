@@ -1,7 +1,10 @@
 """The LTN hears the FLO's flo.refusal: the one for the request held is
 copied to the scada and raised as a Warning glitch, so the fleet sees why
 the slot has no FLO bid; one for another request is dropped. The LTN's
-bid is untouched either way."""
+bid is untouched either way. The scada accepts the copy; it is a record,
+and receiving it does not stop the scada."""
+
+from pathlib import Path
 
 import pytest
 from gwproto import Message
@@ -10,8 +13,11 @@ from actors.ltn.flo_service import flo_refusal_topic
 from actors.ltn.ltn import Ltn
 from gwsproto.enums import FloRefusalReason, LogLevel
 from gwsproto.named_types import FloRefusal, Glitch
+from scada_app import ScadaApp
 from tests.actors.test_flo_request import ALIAS, START_S, build
 from tests.actors.test_ltn_flo_exchange import Services, ltn_with_stubs
+
+CONFIG = Path(__file__).parent.parent / "config"
 
 
 class Layout:
@@ -100,3 +106,21 @@ def test_a_refusal_with_no_request_held_is_dropped(monkeypatch: pytest.MonkeyPat
     ltn.process_flo_refusal(refusal())
 
     assert services.published == []
+
+
+def test_a_copied_refusal_does_not_raise_on_the_scada() -> None:
+    """The LTN addresses the refusal to the scada so the broker journals it.
+    The scada has nothing to do with it, and must not raise."""
+    settings = ScadaApp.get_settings()
+    settings.paths.hardware_layout = CONFIG / "gw.house0.willow.layout.json"
+    settings.paths.operational_params = CONFIG / "gw.house0.willow.operational.params.json"
+    settings.paths.mkdirs()
+    app = ScadaApp(app_settings=settings)
+    app.instantiate()
+    scada = app.scada
+    sent: list = []
+    scada._send_to = lambda dst, payload, src=None: sent.append(payload)
+
+    scada.process_scada_message(scada.ltn, refusal())
+
+    assert sent == []
