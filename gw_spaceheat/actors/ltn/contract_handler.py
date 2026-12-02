@@ -3,12 +3,11 @@ import asyncio
 import json
 import random
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 import uuid
 from pathlib import Path
 from typing import Optional, Callable
 
-import pytz
 from gwproto import Message
 from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.data_classes.hydronic_layout import HydronicLayout
@@ -46,6 +45,7 @@ class LtnContractHandler:
         node: ShNode,
         settings: LtnSettings,
         layout: HydronicLayout,
+        timezone: tzinfo,
         logger: LoggerOrAdapter,
         send_threadsafe: Callable[[Message], None]
     ):
@@ -55,7 +55,7 @@ class LtnContractHandler:
         self.logger = logger
         self.send_threadsafe = send_threadsafe
         self._stop_requested = False
-        self.timezone = pytz.timezone(self.settings.timezone_str)
+        self.timezone = timezone
         self.contract_file = Path(
             f"{self.settings.paths.data_dir}/slow_dispatch_contract.json"
         )

@@ -1,8 +1,7 @@
-from datetime import datetime
+from datetime import datetime, tzinfo
 from typing import Deque
 from typing import Self
 
-import pytz
 from rich.console import Console
 from rich.console import ConsoleOptions
 from rich.console import RenderResult
@@ -30,10 +29,12 @@ class Displays:
             self,
             settings: DashboardSettings,
             short_name: str,
+            timezone: tzinfo,
             channels: Channels,
             hack_hp_state_q: Deque[HackHpStateCapture]
     ) -> None:
         self.short_name = short_name
+        self.timezone = timezone
         self.title = Text()
         self.odds_and_ends = OddsAndEnds(channels)
         self.thermostat = ThermostatDisplay(channels)
@@ -51,8 +52,7 @@ class Displays:
         self.update(UpdateSources.Initialization, int(datetime.now().timestamp()))
 
     def update_title(self, update_source: UpdateSources, report_time_s: int) -> Self:
-        tz = pytz.timezone('America/New_York')
-        report_dt = datetime.fromtimestamp(report_time_s).astimezone(tz)
+        report_dt = datetime.fromtimestamp(report_time_s, tz=self.timezone)
         self.title = Text.assemble(
             Text(
                 self.short_name.capitalize(),

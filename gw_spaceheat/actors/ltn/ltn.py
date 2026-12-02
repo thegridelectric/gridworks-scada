@@ -192,7 +192,7 @@ class Ltn(PrimeActor):
         # self._web_manager.disable()
         self.data = LtnData()
         self.latest_channel_values: Dict[str, int] = {}
-        self.timezone = pytz.timezone(self.settings.timezone_str)
+        self.timezone = pytz.timezone(self.ops.Tariff.TimezoneStr)
         self.flo_horizon_hours = self.settings.flo_horizon_hours
         self.flo_params: FloParams | None = None
         self.hp_is_off = False
@@ -213,6 +213,7 @@ class Ltn(PrimeActor):
             self.dashboard = Dashboard(
                 settings=self.settings.dashboard,
                 ltn_g_node_alias=self.g_node_alias,
+                timezone=self.timezone,
                 data_channels=self.layout.channel_registry,
                 logger=self.logger,
                 thermostat_names=DashboardSettings.thermostat_names(
@@ -226,6 +227,7 @@ class Ltn(PrimeActor):
             node=self.node,
             settings=self.settings,
             layout=self.layout,
+            timezone=self.timezone,
             logger=self.logger.add_category_logger(
                 LtnContractHandler.LOGGER_NAME,
                 level=self.settings.contract_rep_logging_level
@@ -528,8 +530,7 @@ class Ltn(PrimeActor):
 
     def _process_event(self, event: EventBase) -> None:
         if self.settings.save_events:
-            timezone = pytz.timezone("America/New_York")
-            event_dt = datetime.fromtimestamp(event.TimeCreatedMs / 1000, tz=timezone)
+            event_dt = datetime.fromtimestamp(event.TimeCreatedMs / 1000, tz=self.timezone)
             event_file = Path(
                 f"{self.settings.paths.event_dir}/{event_dt.isoformat()}.{event.TypeName}.uid[{event.MessageId}].json"
             )
