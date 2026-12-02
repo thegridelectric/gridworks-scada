@@ -1,0 +1,84 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/gregorian.holiday/000"
+
+title: "gregorian.holiday"
+type: object
+description: >
+  A holiday as a date rule on the Gregorian calendar, named as the party
+  that observes it prints the name. The rule takes one of two forms: a fixed
+  date (MonthDay, as Christmas Day is "12-25"), or an ordinal weekday of a
+  month (Month, Weekday and Ordinal, as Memorial Day is May, Monday, 5: the
+  last Monday). The word names no calendar of holidays and favours no
+  country or religion; a tariff or a schedule lists the rules it observes.
+
+properties:
+  Name:
+    type: string
+    description: >
+      The holiday's name as the observing party prints it.
+
+  MonthDay:
+    $ref: "https://schemas.electricity.works/formats/month.day"
+    description: >
+      The fixed date the holiday falls on every year. Present for the
+      fixed-date form only.
+
+  Month:
+    $ref: "https://schemas.electricity.works/formats/month.number"
+    description: >
+      The month the ordinal weekday is counted in. Present for the
+      ordinal-weekday form only.
+
+  Weekday:
+    $ref: "https://schemas.electricity.works/enums/day.of.week/000"
+    description: >
+      The weekday the ordinal counts. Present for the ordinal-weekday form
+      only.
+
+  Ordinal:
+    $ref: "https://schemas.electricity.works/formats/month.weekday.ordinal"
+    description: >
+      Which occurrence of Weekday in Month, 1 through 4 from the first, 5
+      for the last. Present for the ordinal-weekday form only.
+
+  TypeName:
+    const: "gregorian.holiday"
+
+  Version:
+    const: "000"
+
+required:
+  - Name
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "Name": "Christmas Day",
+      "MonthDay": "12-25",
+      "TypeName": "gregorian.holiday",
+      "Version": "000"
+    }
+  - |
+    {
+      "Name": "Memorial Day",
+      "Month": 5,
+      "Weekday": "Monday",
+      "Ordinal": 5,
+      "TypeName": "gregorian.holiday",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"
+
+  axioms:
+    - number: 1
+      name: "OneRuleForm"
+      statement: >
+        a. Exactly one of the two rule forms SHALL be present: MonthDay, or
+        the ordinal-weekday triple Month, Weekday and Ordinal.
+        b. Month, Weekday and Ordinal SHALL be all present or all absent.

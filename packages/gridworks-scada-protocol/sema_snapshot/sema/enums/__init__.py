@@ -9,6 +9,7 @@ from sema_snapshot.sema.enums.circulator_role import CirculatorRole
 from sema_snapshot.sema.enums.day_of_week import DayOfWeek
 from sema_snapshot.sema.enums.device_type import DeviceType
 from sema_snapshot.sema.enums.dispatch_refusal_reason import DispatchRefusalReason
+from sema_snapshot.sema.enums.electric_utility import ElectricUtility
 from sema_snapshot.sema.enums.emission_method import EmissionMethod
 from sema_snapshot.sema.enums.five_v_boss_state import FiveVBossState
 from sema_snapshot.sema.enums.flo_refusal_reason import FloRefusalReason
@@ -19,6 +20,7 @@ from sema_snapshot.sema.enums.gpio_sense_mode import GpioSenseMode
 from sema_snapshot.sema.enums.gpm_from_hz_method import GpmFromHzMethod
 from sema_snapshot.sema.enums.heat_call_interpretation import HeatCallInterpretation
 from sema_snapshot.sema.enums.heat_pump_control import HeatPumpControl
+from sema_snapshot.sema.enums.holiday_observance import HolidayObservance
 from sema_snapshot.sema.enums.hp_boss_state import HpBossState
 from sema_snapshot.sema.enums.hp_loop_keep_send import HpLoopKeepSend
 from sema_snapshot.sema.enums.hz_calc_method import HzCalcMethod
@@ -79,6 +81,7 @@ from sema_snapshot.sema.enums.temp_calc_method import TempCalcMethod
 from sema_snapshot.sema.enums.thermistor_data_method import ThermistorDataMethod
 from sema_snapshot.sema.enums.thermostat_kind import ThermostatKind
 from sema_snapshot.sema.enums.top_state import TopState
+from sema_snapshot.sema.enums.tou_period import TouPeriod
 from sema_snapshot.sema.enums.turn_5v_on_off import Turn5vOnOff
 from sema_snapshot.sema.enums.turn_hp_on_off import TurnHpOnOff
 from sema_snapshot.sema.enums.unit import Unit
@@ -108,6 +111,7 @@ __all__ = [
     "DayOfWeek",
     "DeviceType",
     "DispatchRefusalReason",
+    "ElectricUtility",
     "EmissionMethod",
     "FiveVBossState",
     "FloRefusalReason",
@@ -118,6 +122,7 @@ __all__ = [
     "GpmFromHzMethod",
     "HeatCallInterpretation",
     "HeatPumpControl",
+    "HolidayObservance",
     "HpBossState",
     "HpLoopKeepSend",
     "HzCalcMethod",
@@ -172,6 +177,7 @@ __all__ = [
     "ThermistorDataMethod",
     "ThermostatKind",
     "TopState",
+    "TouPeriod",
     "Turn5vOnOff",
     "TurnHpOnOff",
     "Unit",

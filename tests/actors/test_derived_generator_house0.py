@@ -18,7 +18,7 @@ import pytest
 from actors import derived_generator
 from actors.derived_generator import DerivedGenerator
 from actors.hydronic.shared import dispatch_channels
-from gwsproto.named_types import DispatchHold, HeatingForecast, SingleReading, WeatherSeasonalTemplateGt
+from gwsproto.named_types import DispatchHold, HeatingForecast, OperationalParams, SingleReading, WeatherSeasonalTemplateGt
 from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from scada_app import ScadaApp
@@ -375,9 +375,10 @@ def test_rwt_f_follows_a_changed_window(app: ScadaApp, monkeypatch: pytest.Monke
     pin_clock(monkeypatch, actor, 21)
     actor.data.heating_forecast = forecast_at(actor, {(1, 8): 170.0, (1, 17): 140.0})
     monkeypatch.setattr(actor, "delta_T", lambda swt: 10.0)
-    afternoon_only = [w for w in actor.ops.Tariff.OnPeakWindows if w.Start == "16:00"]
-    tariff = actor.ops.Tariff.model_copy(update={"OnPeakWindows": afternoon_only})
-    monkeypatch.setattr(actor.data, "ops", actor.ops.model_copy(update={"Tariff": tariff}))
+    d = actor.ops.model_dump(by_alias=True, exclude_none=True, mode="json")
+    onpeak = next(p for p in d["Tariff"]["Periods"] if p["Period"] == "OnPeak")
+    onpeak["Windows"] = [w for w in onpeak["Windows"] if w["Start"] == "16:00"]
+    monkeypatch.setattr(actor.data, "ops", OperationalParams.model_validate(d))
     assert actor.rwt_f(150.0) == 140.0
 
 

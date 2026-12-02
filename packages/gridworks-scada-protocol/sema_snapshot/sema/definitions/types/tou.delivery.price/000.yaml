@@ -1,0 +1,53 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/tou.delivery.price/000"
+
+title: "tou.delivery.price"
+type: object
+description: >
+  The total delivery price of one rung of a time-of-use tariff in one
+  season, in US dollars per megawatt-hour. Delivery is every component the
+  distribution utility bills per kilowatt-hour; supply is not part of it.
+
+properties:
+  Season:
+    type: string
+    description: >
+      The Name of the season this price holds in.
+
+  Period:
+    $ref: "https://schemas.electricity.works/enums/tou.period/000"
+    description: >
+      The rung this price is for.
+
+  UsdPerMwh:
+    $ref: "https://schemas.electricity.works/formats/positive.float"
+    description: >
+      The total delivery price, US dollars per megawatt-hour.
+
+  TypeName:
+    const: "tou.delivery.price"
+
+  Version:
+    const: "000"
+
+required:
+  - Season
+  - Period
+  - UsdPerMwh
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "Season": "Winter",
+      "Period": "OnPeak",
+      "UsdPerMwh": 588.532,
+      "TypeName": "tou.delivery.price",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"

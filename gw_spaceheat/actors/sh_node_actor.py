@@ -15,6 +15,7 @@ from gwproto import Message
 
 from actors.config import ScadaSettings
 from actors.scada_data import ScadaData
+import tou_schedule
 from gwsproto.conversions.temperature import Temperature
 from gwsproto.data_classes.hydronic_layout import HydronicLayout
 from gwsproto.names.core.node_names import CoreNodeNames
@@ -27,7 +28,7 @@ from gwsproto.names.hydronic_spaceheat.node_names import (
 from gwsproto.data_classes.sh_node import ShNode
 
 from gwsproto.enums import (
-    DayOfWeek,
+    TouPeriod,
     LogLevel,
     RelayClosedOrOpen,
     StoreFlowRelay
@@ -125,24 +126,16 @@ class ShNodeActor(Actor, ABC):
         return self.data.ops
 
     def in_onpeak_window(self, at: datetime) -> bool:
-        """Whether `at` (wall time in the actor's zone) falls in one of the ops
-        word's OnPeakWindows: Start inclusive, End exclusive, on a listed day."""
-        day = DayOfWeek[at.strftime("%A")]
-        hh_mm = at.strftime("%H:%M")
-        return any(
-            day in window.Days and window.Start <= hh_mm < window.End
-            for window in self.ops.Tariff.OnPeakWindows
-        )
+        """Whether `at` (wall time in the actor's zone) is billed OnPeak by the
+        ops word's tariff: in an OnPeak window on the day `at` falls on, where
+        a holiday takes the windows of the tariff's HolidayReadAs day."""
+        return tou_schedule.in_period(self.ops.Tariff, at, TouPeriod.OnPeak)
 
     def in_onpeak_clock_hours(self, at: datetime) -> bool:
         """Whether `at` (wall time in the actor's zone) falls in the clock
-        hours of one of the ops word's OnPeakWindows, on any day of the
+        hours of one of the tariff's OnPeak windows, on any day of the
         week."""
-        hh_mm = at.strftime("%H:%M")
-        return any(
-            window.Start <= hh_mm < window.End
-            for window in self.ops.Tariff.OnPeakWindows
-        )
+        return tou_schedule.in_period_clock_hours(self.ops.Tariff, at, TouPeriod.OnPeak)
 
     async def await_with_watchdog(
         self,

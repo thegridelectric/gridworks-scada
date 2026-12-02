@@ -1,0 +1,32 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/enums/holiday.observance/000"
+
+title: "holiday.observance"
+type: "string"
+description: >
+  How a tariff moves a holiday that falls on a weekend day. Each value names
+  the mechanism; additive.
+
+enum:
+  - "Unknown"
+  - "NoShift"
+  - "SundayToMonday"
+  - "SaturdayToFridaySundayToMonday"
+
+default: "Unknown"
+
+x-gridworks:
+  owner: "gridworks-energy"
+  version: "000"
+  value_descriptions:
+    "Unknown": >
+      The tariff's observance rule is not yet known; drop, do not act.
+    "NoShift": >
+      A holiday is the calendar day its rule resolves to, whatever weekday
+      that is.
+    "SundayToMonday": >
+      A holiday that falls on a Sunday is observed on the following Monday;
+      one that falls on a Saturday is not moved.
+    "SaturdayToFridaySundayToMonday": >
+      A holiday that falls on a Saturday is observed on the preceding Friday
+      and one that falls on a Sunday on the following Monday.

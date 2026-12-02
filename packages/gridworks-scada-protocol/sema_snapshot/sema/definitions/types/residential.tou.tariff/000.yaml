@@ -1,0 +1,385 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/residential.tou.tariff/000"
+
+title: "residential.tou.tariff"
+type: object
+description: >
+  A residential time-of-use delivery tariff, stated completely enough that
+  every reader prices any hour from the word alone: the utility and the
+  revision of its filed sheet, the clock the windows are read in, the
+  seasons, the rungs of the price ladder with their windows, the delivery
+  price of every rung in every season, the holidays the sheet names and how
+  a holiday is read. Supply is not part of it. The hour starting at local
+  wall-clock t is in the rung whose window covers t on the day t falls on,
+  where a holiday takes the windows of HolidayReadAs, and in OffPeak when
+  none does; its season is the one whose bounds contain t's month-day; its
+  delivery price is the DeliveryPrices entry for that season and rung.
+
+properties:
+  Alias:
+    $ref: "https://schemas.electricity.works/formats/left.right.dot"
+    description: >
+      The tariff's stable identifier, utility first.
+
+  DisplayName:
+    type: string
+    description: >
+      The rate's name as the utility publishes it.
+
+  Utility:
+    $ref: "https://schemas.electricity.works/enums/electric.utility/000"
+    description: >
+      The utility whose filed sheet this is.
+
+  EffectiveDate:
+    $ref: "https://schemas.electricity.works/formats/iso.date"
+    description: >
+      The date the sheet this word is read from took effect. Together with
+      Alias it fixes the revision.
+
+  SourceUrl:
+    $ref: "https://schemas.electricity.works/formats/https.url"
+    description: >
+      A URL that serves the filed sheet.
+
+  TimezoneStr:
+    $ref: "https://schemas.electricity.works/formats/iana.timezone.str"
+    description: >
+      The tz-database zone name (for example America/New_York) whose wall
+      clock the windows are read in.
+
+  Seasons:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/tou.season/000"
+    description: >
+      The seasons the prices vary by, tiling the year. A tariff whose prices
+      do not vary by season states one season for the whole year.
+
+  Periods:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/tou.period.schedule/000"
+    description: >
+      One entry per rung the tariff uses, each with the windows in which it
+      applies and the utility's label for it.
+
+  DeliveryPrices:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/tou.delivery.price/000"
+    description: >
+      The delivery price of every rung in every season.
+
+  Holidays:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/gregorian.holiday/000"
+    description: >
+      The holidays the sheet names, each as a date rule.
+
+  HolidayObservance:
+    $ref: "https://schemas.electricity.works/enums/holiday.observance/000"
+    description: >
+      How a holiday that falls on a weekend day moves.
+
+  HolidayReadAs:
+    $ref: "https://schemas.electricity.works/enums/day.of.week/000"
+    description: >
+      The day of the week whose windows a holiday takes.
+
+  TypeName:
+    const: "residential.tou.tariff"
+
+  Version:
+    const: "000"
+
+required:
+  - Alias
+  - DisplayName
+  - Utility
+  - EffectiveDate
+  - SourceUrl
+  - TimezoneStr
+  - Seasons
+  - Periods
+  - DeliveryPrices
+  - Holidays
+  - HolidayObservance
+  - HolidayReadAs
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "Alias": "versant.a1.home.eco.bonus",
+      "DisplayName": "Home Eco Rate with Bonus Meter",
+      "Utility": "Versant",
+      "EffectiveDate": "2026-07-01",
+      "SourceUrl": "https://www.versantpower.com/docs/default-source/business-rates-bhd/july-1-2026/versantpower-bhd-tariffs-2026-07-01.pdf?sfvrsn=495d18a2_2",
+      "TimezoneStr": "America/New_York",
+      "Seasons": [
+        {
+          "Name": "Winter",
+          "Start": "11-01",
+          "End": "02-29",
+          "TypeName": "tou.season",
+          "Version": "000"
+        },
+        {
+          "Name": "Non-Winter",
+          "Start": "03-01",
+          "End": "10-31",
+          "TypeName": "tou.season",
+          "Version": "000"
+        }
+      ],
+      "Periods": [
+        {
+          "Period": "OnPeak",
+          "UtilityLabel": "Peak",
+          "Windows": [
+            {
+              "Start": "07:00",
+              "End": "12:00",
+              "Days": [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday"
+              ],
+              "TypeName": "gw.tou.window",
+              "Version": "000"
+            },
+            {
+              "Start": "16:00",
+              "End": "20:00",
+              "Days": [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday"
+              ],
+              "TypeName": "gw.tou.window",
+              "Version": "000"
+            }
+          ],
+          "TypeName": "tou.period.schedule",
+          "Version": "000"
+        },
+        {
+          "Period": "Shoulder",
+          "UtilityLabel": "Shoulder",
+          "Windows": [
+            {
+              "Start": "12:00",
+              "End": "16:00",
+              "Days": [
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday"
+              ],
+              "TypeName": "gw.tou.window",
+              "Version": "000"
+            },
+            {
+              "Start": "07:00",
+              "End": "20:00",
+              "Days": [
+                "Saturday",
+                "Sunday"
+              ],
+              "TypeName": "gw.tou.window",
+              "Version": "000"
+            }
+          ],
+          "TypeName": "tou.period.schedule",
+          "Version": "000"
+        },
+        {
+          "Period": "OffPeak",
+          "UtilityLabel": "Off-Peak",
+          "Windows": [],
+          "TypeName": "tou.period.schedule",
+          "Version": "000"
+        }
+      ],
+      "DeliveryPrices": [
+        {
+          "Season": "Winter",
+          "Period": "OnPeak",
+          "UsdPerMwh": 588.532,
+          "TypeName": "tou.delivery.price",
+          "Version": "000"
+        },
+        {
+          "Season": "Winter",
+          "Period": "Shoulder",
+          "UsdPerMwh": 64.429,
+          "TypeName": "tou.delivery.price",
+          "Version": "000"
+        },
+        {
+          "Season": "Winter",
+          "Period": "OffPeak",
+          "UsdPerMwh": 58.556,
+          "TypeName": "tou.delivery.price",
+          "Version": "000"
+        },
+        {
+          "Season": "Non-Winter",
+          "Period": "OnPeak",
+          "UsdPerMwh": 574.178,
+          "TypeName": "tou.delivery.price",
+          "Version": "000"
+        },
+        {
+          "Season": "Non-Winter",
+          "Period": "Shoulder",
+          "UsdPerMwh": 64.429,
+          "TypeName": "tou.delivery.price",
+          "Version": "000"
+        },
+        {
+          "Season": "Non-Winter",
+          "Period": "OffPeak",
+          "UsdPerMwh": 58.556,
+          "TypeName": "tou.delivery.price",
+          "Version": "000"
+        }
+      ],
+      "Holidays": [
+        {
+          "Name": "New Year's Day",
+          "MonthDay": "01-01",
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Washington's Birthday",
+          "Month": 2,
+          "Weekday": "Monday",
+          "Ordinal": 3,
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Patriot's Day",
+          "Month": 4,
+          "Weekday": "Monday",
+          "Ordinal": 3,
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Memorial Day",
+          "Month": 5,
+          "Weekday": "Monday",
+          "Ordinal": 5,
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Independence Day",
+          "MonthDay": "07-04",
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Labor Day",
+          "Month": 9,
+          "Weekday": "Monday",
+          "Ordinal": 1,
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Columbus Day",
+          "Month": 10,
+          "Weekday": "Monday",
+          "Ordinal": 2,
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Veterans Day",
+          "MonthDay": "11-11",
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Thanksgiving Day",
+          "Month": 11,
+          "Weekday": "Thursday",
+          "Ordinal": 4,
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        },
+        {
+          "Name": "Christmas Day",
+          "MonthDay": "12-25",
+          "TypeName": "gregorian.holiday",
+          "Version": "000"
+        }
+      ],
+      "HolidayObservance": "Unknown",
+      "HolidayReadAs": "Sunday",
+      "TypeName": "residential.tou.tariff",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"
+
+  axioms:
+    - number: 1
+      name: "PerDayWindowNonOverlap"
+      statement: >
+        For each day of the week, the windows of all Periods entries whose
+        Days include that day SHALL NOT overlap one another.
+
+    - number: 2
+      name: "OffPeakHasNoWindows"
+      statement: >
+        A Periods entry whose Period is OffPeak SHALL have no Windows: off-peak
+        is every hour no other rung's window covers.
+
+    - number: 3
+      name: "OnePeriodPerRung"
+      statement: >
+        No two Periods entries SHALL share a Period.
+
+    - number: 4
+      name: "SeasonsCoverTheYear"
+      statement: >
+        On the 366-day calendar of a leap year, the Seasons SHALL tile the
+        year:
+        a. every day SHALL fall in some season;
+        b. no day SHALL fall in two seasons.
+
+    - number: 5
+      name: "PricesComplete"
+      statement: >
+        a. For every Seasons entry and every Periods entry there SHALL be
+        exactly one DeliveryPrices entry whose Season is the season's Name and
+        whose Period is the entry's Period.
+        b. No DeliveryPrices entry SHALL name a Season that is not a Seasons
+        entry's Name or a Period that is not a Periods entry's Period.
+
+    - number: 6
+      name: "NoDuplicateHolidays"
+      statement: >
+        No two Holidays SHALL resolve to the same date in any year, before the
+        observance shift.
+
+    - number: 7
+      name: "AliasNamesTheUtility"
+      statement: >
+        The first dotted segment of Alias SHALL equal Utility, lowercased.

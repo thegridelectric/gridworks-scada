@@ -250,8 +250,6 @@ initial_targets:
       versions: ["000"]
     gw.scada.commit:
       versions: ["000"]
-    gw.tou.tariff:
-      versions: ["000"]
     gw.tou.window:
       versions: ["000"]
     gw.water.store:
@@ -351,7 +349,7 @@ initial_targets:
     latest.price:
       versions: ["001"]
     layout.lite:
-      versions: ["014"]
+      versions: ["015"]
     linear.one.dimensional.calibration:
       versions: ["000"]
     machine.states:
@@ -376,6 +374,8 @@ initial_targets:
       versions: ["003"]
     report.event:
       versions: ["004"]
+    residential.tou.tariff:
+      versions: ["000"]
     scada.board.component.gt:
       versions: ["000"]
     scada.control.capabilities:

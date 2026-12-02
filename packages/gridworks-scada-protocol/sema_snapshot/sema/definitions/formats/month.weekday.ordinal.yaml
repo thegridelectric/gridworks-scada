@@ -1,0 +1,30 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/formats/month.weekday.ordinal"
+
+title: "month.weekday.ordinal"
+description: >
+  Which occurrence of a weekday within a month a rule names, as an integer 1
+  through 5. 1 through 4 count from the first occurrence: Thanksgiving Day
+  is the fourth Thursday of November, ordinal 4. 5 names the last
+  occurrence, whether the month has four or five of that weekday: Memorial
+  Day is the last Monday of May, ordinal 5. Validated non-coercively at the
+  serialized boundary: the serialized value must already be an integer.
+
+type: integer
+minimum: 1
+maximum: 5
+
+examples:
+  - 1
+  - 4
+  - 5
+
+counterexamples:
+  - 0
+  - 6
+  - -1
+  - 4.0
+  - "4"
+
+x-gridworks:
+  owner: "gridworks-energy"
