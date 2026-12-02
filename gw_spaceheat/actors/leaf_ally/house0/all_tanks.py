@@ -456,14 +456,16 @@ class AllTanksLeafAlly(House0Hydronic):
             if relay.ActorClass == ActorClass.Relay and self.the_boss_of(relay) == self.node
         }
 
-        target_relays: List[ShNode] = list(my_relays - {
-                self.layout.store_charge_discharge_relay, # keep as it was
-                self.layout.hp_failsafe_relay,
-                self.layout.hp_scada_ops_relay, # keep as it was unless on peak
-                self.layout.aquastat_control_relay, # de-energized turns on oil boiler - only go here if scada is dead!
-                self.layout.hp_loop_on_off, # de-energized keeps telling hp loop valve to change - only go here if scada is dead!
-            }
-        )
+        keep = {
+            self.layout.store_charge_discharge_relay,  # keep as it was
+            self.layout.hp_failsafe_relay,
+            self.layout.hp_scada_ops_relay,  # keep as it was unless on peak
+            self.layout.aquastat_control_relay,  # de-energized turns on the oil boiler
+        }
+        if self.layout.has_sieg_loop:
+            # de-energized keeps telling the hp loop valve to change
+            keep.add(self.layout.hp_loop_on_off)
+        target_relays: List[ShNode] = list(my_relays - keep)
         target_relays.sort(key=lambda x: x.Name)
         self.log("Initializing actuators")
         self.log("de-energizing most relays")
