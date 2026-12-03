@@ -1629,9 +1629,20 @@ class Scada(PrimeActor, ScadaInterface):
             )
 
     def _note_temperature_reading(self, channel_name: str) -> None:
-        """Update that one Fahrenheit key, and rescrub the store when it is a tank layer."""
+        """Update that one Fahrenheit key, and rescrub the store when it is a
+        tank layer. A failed conversion goes to the LTN as a warning glitch."""
         for note in self._data.note_temperature_reading(channel_name):
-            self.log(note)
+            self._send_to(
+                self.ltn,
+                Glitch(
+                    FromGNodeAlias=self.g_node_alias,
+                    Node=self.node.name,
+                    Type=LogLevel.Warning,
+                    Summary="temperature-conversion-failed",
+                    Details=note,
+                ),
+            )
+            self.log(f"Warning Glitch: {note}")
 
     def buffer_fresh(self) -> bool:
         """The channels the family's control needs to judge the buffer are

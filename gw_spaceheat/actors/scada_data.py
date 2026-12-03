@@ -104,6 +104,10 @@ class UnknownChannels(NamedTuple):
 
 
 class ScadaData:
+    CONVERSION_WARNING_REPEAT_S = 24 * 3600
+    """How often a sensor whose value keeps failing to convert to a
+    temperature is reported again."""
+
 
     def __init__(
         self,
@@ -144,6 +148,16 @@ class ScadaData:
         self._temperature_channels = set(temperature_channel_names(hardware_layout))
         self._store_layers = store_layer_names(hardware_layout.store_tanks)
         self._store_layer_set = set(self._store_layers)
+        # Store layer readings as converted, before the scrub and fill: the
+        # only source the store layers of latest_temperatures_f are rebuilt
+        # from, so a filled value is never mistaken for a reading.
+        self._store_readings_f: Dict[str, float] = {}
+        # Channels whose last value did not convert to a temperature, with
+        # when the failure was last reported (unix seconds). A failure is
+        # reported when the channel first fails, then again every
+        # CONVERSION_WARNING_REPEAT_S while it keeps failing; one good
+        # conversion clears the channel.
+        self._unconvertible_since_warned: Dict[str, float] = {}
         # Two one-shot readiness facts the leaf ally awaits before its first
         # judgment: the derived generator sets first_forecast when it stores
         # its first heating forecast; the scada sets buffer_fresh_once the
@@ -207,44 +221,59 @@ class ScadaData:
         """Set or drop this one key in latest_temperatures_f.
 
         A value converts and replaces that key. None, or a value that does
-        not convert, drops it. A store layer then re-runs the store scrub
-        on the shared dict, filling a missing layer from the one below.
-        Any other channel is ignored. Returns a note when conversion fails."""
+        not convert, drops it. A store layer's reading is kept apart in
+        _store_readings_f; the store layers of the shared dict are then
+        rebuilt from those readings, scrubbed, and filled from below; a
+        store cold pipe reading re-runs that pass as well. The
+        dict is kept sorted by channel name. Any other channel is ignored.
+        Returns a note the first time a channel's value fails to convert,
+        then again every CONVERSION_WARNING_REPEAT_S while it keeps failing;
+        a good conversion resets the channel."""
         if channel_name not in self._temperature_channels:
             return []
         notes: list[str] = []
+        is_store_layer = channel_name in self._store_layer_set
+        target = self._store_readings_f if is_store_layer else self.latest_temperatures_f
         raw = self.latest_channel_values.get(channel_name)
         if raw is None:
-            self.latest_temperatures_f.pop(channel_name, None)
+            target.pop(channel_name, None)
         else:
             try:
                 temperature = self.layout.channel_registry.temperature(channel_name, raw)
             except Exception as e:
-                notes.append(f"Temperature conversion failed for {channel_name}: {e}")
-                self.latest_temperatures_f.pop(channel_name, None)
+                now = time.time()
+                last_warned = self._unconvertible_since_warned.get(channel_name)
+                if last_warned is None:
+                    self._unconvertible_since_warned[channel_name] = now
+                    notes.append(f"Temperature conversion failed for {channel_name}: {e}")
+                elif now - last_warned >= self.CONVERSION_WARNING_REPEAT_S:
+                    self._unconvertible_since_warned[channel_name] = now
+                    notes.append(
+                        f"Temperature conversion still failing for {channel_name}: {e}"
+                    )
+                target.pop(channel_name, None)
             else:
-                self.latest_temperatures_f[channel_name] = round(temperature.f, 1)
-        if channel_name in self._store_layer_set:
+                self._unconvertible_since_warned.pop(channel_name, None)
+                target[channel_name] = round(temperature.f, 1)
+        if is_store_layer or channel_name == HCN.store_cold_pipe:
+            # The store cold pipe fills the bottom-most missing layer, so a
+            # change there re-runs the store pass too.
             self._rescrub_store()
+        self.latest_temperatures_f = dict(sorted(self.latest_temperatures_f.items()))
         return notes
 
     def _rescrub_store(self) -> None:
-        """Rebuild the store layers from the readings that are still live,
-        then fill the gaps. Previously filled layers are not readings."""
-        kept = {
+        """Rebuild the store layers of latest_temperatures_f from the store
+        readings alone, then scrub and fill. A value an earlier pass filled
+        in is never carried forward as a reading."""
+        rebuilt = {
             name: value
             for name, value in self.latest_temperatures_f.items()
             if name not in self._store_layer_set
         }
-        for layer in self._store_layers:
-            if self.latest_channel_values.get(layer) is None:
-                continue
-            value = self.latest_temperatures_f.get(layer)
-            if value is None:
-                continue
-            kept[layer] = value
+        rebuilt.update(self._store_readings_f)
         self.latest_temperatures_f = scrub_and_fill_store_temps(
-            kept, self._store_layers, HCN.store_cold_pipe
+            rebuilt, self._store_layers, HCN.store_cold_pipe
         )
 
     def last_real_value(self, channel_name: str) -> Optional[int]:

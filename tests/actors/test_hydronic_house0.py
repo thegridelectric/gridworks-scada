@@ -368,6 +368,11 @@ def f_x100(f: float) -> int:
     return round(f * 100)
 
 
+def c_x100(f: float) -> int:
+    """The pipe channels carry CelsiusTimes100."""
+    return round((f - 32) * 5 / 9 * 100)
+
+
 def note(actor: House0Hydronic, *channels: str) -> None:
     for channel in channels:
         actor.data.note_temperature_reading(channel)
@@ -452,6 +457,104 @@ def test_implausible_store_temp_is_scrubbed_on_the_snapshot(actor: House0Hydroni
         actor.data.latest_channel_values[ch] = f_x100(f)
         note(actor, ch)
     assert actor.data.latest_temperatures_f[tank.depth1] == 140.0
+
+
+def test_a_filled_layer_follows_the_layer_below(actor: House0Hydronic) -> None:
+    """A layer whose reading was scrubbed is filled, and the fill is not a
+    reading: when the layer below moves, the filled layer moves with it,
+    without a new reading from its own sensor."""
+    tank = actor.layout.store_tanks[1]
+    for ch, f in ((tank.depth1, 250.0), (tank.depth2, 140.0), (tank.depth3, 130.0)):
+        actor.data.latest_channel_values[ch] = f_x100(f)
+        note(actor, ch)
+    assert actor.data.latest_temperatures_f[tank.depth1] == 140.0
+
+    actor.data.latest_channel_values[tank.depth2] = f_x100(125.0)
+    note(actor, tank.depth2)
+    temps = actor.data.latest_temperatures_f
+    assert temps[tank.depth2] == 125.0
+    assert temps[tank.depth1] == 125.0
+
+
+def test_a_layer_whose_reading_comes_back_replaces_its_fill(actor: House0Hydronic) -> None:
+    tank = actor.layout.store_tanks[1]
+    for ch, f in ((tank.depth1, 250.0), (tank.depth2, 140.0), (tank.depth3, 130.0)):
+        actor.data.latest_channel_values[ch] = f_x100(f)
+        note(actor, ch)
+    actor.data.latest_channel_values[tank.depth1] = f_x100(155.0)
+    note(actor, tank.depth1)
+    assert actor.data.latest_temperatures_f[tank.depth1] == 155.0
+
+
+def test_a_store_cold_pipe_change_refills_the_bottom_layer(actor: House0Hydronic) -> None:
+    """The bottom-most missing layer is filled from the store cold pipe; when
+    the pipe moves, the filled layers move with it, with no new tank reading."""
+    tank = actor.layout.store_tanks[1]
+    actor.data.latest_channel_values[HCN.store_cold_pipe] = c_x100(120.0)
+    note(actor, HCN.store_cold_pipe)
+    actor.data.latest_channel_values[tank.depth1] = f_x100(160.0)
+    note(actor, tank.depth1)
+    temps = actor.data.latest_temperatures_f
+    last = actor.layout.store_tanks[max(actor.layout.store_tanks)]
+    assert temps[last.depth3] == 120.0
+
+    actor.data.latest_channel_values[HCN.store_cold_pipe] = c_x100(110.0)
+    note(actor, HCN.store_cold_pipe)
+    temps = actor.data.latest_temperatures_f
+    assert temps[HCN.store_cold_pipe] == 110.0
+    assert temps[last.depth3] == 110.0
+    assert temps[tank.depth1] == 160.0
+
+
+def test_temperatures_stay_sorted_by_channel_name(actor: House0Hydronic) -> None:
+    buffer = HCN.buffer
+    tank = actor.layout.store_tanks[1]
+    for ch, f in ((tank.depth3, 130.0), (buffer.depth1, 150.0), (tank.depth1, 160.0)):
+        actor.data.latest_channel_values[ch] = f_x100(f)
+        note(actor, ch)
+    names = list(actor.data.latest_temperatures_f)
+    assert names == sorted(names)
+
+
+def test_a_failed_conversion_is_noted_once_then_every_24_hours(
+    actor: House0Hydronic, monkeypatch
+) -> None:
+    import actors.scada_data as scada_data
+
+    channel = HCN.buffer.depth1
+    data = actor.data
+    registry = data.layout.channel_registry
+    real = registry.temperature
+    clock = [1_000_000.0]
+    monkeypatch.setattr(scada_data.time, "time", lambda: clock[0])
+
+    def broken(name, raw):
+        raise ValueError("bad encoding")
+
+    day = data.CONVERSION_WARNING_REPEAT_S
+    data.latest_channel_values[channel] = f_x100(150.0)
+    monkeypatch.setattr(registry, "temperature", broken)
+
+    first = data.note_temperature_reading(channel)
+    assert len(first) == 1 and channel in first[0]
+    assert channel not in data.latest_temperatures_f
+
+    clock[0] += day - 1
+    assert data.note_temperature_reading(channel) == []  # quiet inside the day
+    clock[0] += 1
+    assert len(data.note_temperature_reading(channel)) == 1  # 24 h: warn again
+    clock[0] += day / 2
+    assert data.note_temperature_reading(channel) == []
+    clock[0] += day / 2
+    assert len(data.note_temperature_reading(channel)) == 1  # and every 24 h
+
+    # One good conversion resets: the next failure warns at once.
+    monkeypatch.setattr(registry, "temperature", real)
+    assert data.note_temperature_reading(channel) == []
+    assert data.latest_temperatures_f[channel] == 150.0
+    clock[0] += 60
+    monkeypatch.setattr(registry, "temperature", broken)
+    assert len(data.note_temperature_reading(channel)) == 1
 
 
 def test_a_cooling_tank_updates_while_no_controller_reads(actor: House0Hydronic) -> None:
