@@ -259,7 +259,8 @@ class ScadaData:
             return []
         notes: list[str] = []
         is_store_layer = channel_name in self._store_layer_set
-        target = self._store_readings_f if is_store_layer else self.latest_temperatures_f
+        self.latest_temperatures_f = dict(self.latest_temperatures_f)
+        target =self._store_readings_f if is_store_layer else self.latest_temperatures_f
         raw = self.latest_value(channel_name)
         if raw is None:
             target.pop(channel_name, None)
