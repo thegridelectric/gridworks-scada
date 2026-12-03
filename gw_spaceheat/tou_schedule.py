@@ -48,8 +48,12 @@ def holidays_in(tariff: ResidentialTouTariff, year: int) -> set[date]:
 
 
 def schedule_day(tariff: ResidentialTouTariff, d: date) -> str:
-    """The day of the week whose windows apply on `d`: HolidayReadAs on a holiday."""
-    if d in holidays_in(tariff, d.year):
+    """The day of the week whose windows apply on `d`: HolidayReadAs on a
+    holiday. The observance shift can move a holiday across the year end (a
+    Saturday New Year's Day billed on the Friday before), so the years on
+    either side of `d` count too."""
+    holidays = set().union(*(holidays_in(tariff, y) for y in (d.year - 1, d.year, d.year + 1)))
+    if d in holidays:
         return str(tariff.HolidayReadAs)
     return DAY_NAMES[d.weekday()]
 

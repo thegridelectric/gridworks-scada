@@ -81,6 +81,14 @@ def test_saturday_shifts_to_friday() -> None:
     assert date(2026, 7, 3) in days and date(2026, 7, 4) not in days
 
 
+def test_a_holiday_shifted_across_the_year_end_is_read_as_one() -> None:
+    """New Year's Day 2028 is a Saturday: under SaturdayToFridaySundayToMonday it
+    is billed on Friday 2027-12-31, a date the 2027 holiday set alone misses."""
+    shifting = versant(HolidayObservance=HolidayObservance.SaturdayToFridaySundayToMonday)
+    assert tou_schedule.period_at(shifting, at(2027, 12, 31, 8)) == TouPeriod.Shoulder
+    assert tou_schedule.period_at(versant(), at(2027, 12, 31, 8)) == TouPeriod.OnPeak
+
+
 def test_next_onpeak_window() -> None:
     t = versant()
     morning = tou_schedule.next_window(t, at(2026, 12, 1, 5, 30), TouPeriod.OnPeak)
