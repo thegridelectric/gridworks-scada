@@ -299,7 +299,7 @@ class HydronicNode(CommandNode):
         Latest usable thermal energy in kWh, derived from SCADA channel.
         Returns 0 if not yet available.
         """
-        val =  self.data.latest_channel_values.get(HCN.usable_energy, 0)
+        val =  self.data.latest_value(HCN.usable_energy, 0)
         if val is None:
             val = 0
         return val / 1000

@@ -148,7 +148,7 @@ async def test_admin_analog_dispatch_reaches_outputer(
         assert out.node.handle == f"{CoreNodeNames.admin}.{DAC_NODE}"
         assert out.target_level == VOLTS_TIMES_TEN
         await h.await_for(
-            lambda: scada.data.latest_channel_values.get(DAC_NODE) == VOLTS_TIMES_TEN,
+            lambda: scada.data.latest_value(DAC_NODE) == VOLTS_TIMES_TEN,
             f"ERROR waiting for {DAC_NODE} to report {VOLTS_TIMES_TEN}",
         )
         scada.process_scada_message(scada.admin, AdminReleaseControl())

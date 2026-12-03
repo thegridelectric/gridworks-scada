@@ -202,7 +202,7 @@ async def test_async_power_update(request: pytest.FixtureRequest):
         # the aggregate and the channel readings are two messages; wait for both
         await h.await_for(
                 lambda: data.latest_power_w > 0
-                and data.latest_channel_values[HCN.hp_odu_pwr] == delta_w,
+                and data.latest_value(HCN.hp_odu_pwr) == delta_w,
                 "Scada wait for PowerWatts and the metered readings"
                 )
 
@@ -224,8 +224,8 @@ async def test_async_power_update(request: pytest.FixtureRequest):
             )
         }
 
-        assert data.latest_channel_values["hp-ctrl-box-pwr"] == delta_w
-        assert data.latest_channel_values[HCN.hp_odu_pwr] == delta_w
+        assert data.latest_value("hp-ctrl-box-pwr") == delta_w
+        assert data.latest_value(HCN.hp_odu_pwr) == delta_w
 
         # The test's plant puts the same watts on every metered channel, so
         # the aggregate sees all six transactive channels move.
@@ -269,17 +269,17 @@ async def test_whitewire_power_through_the_sim_meter_becomes_the_zone_heat_call(
         }
 
         await h.await_for(
-            lambda: data.latest_channel_values.get("zone1-main-heat-call") == 0,
+            lambda: data.latest_value("zone1-main-heat-call") == 0,
             "heat call idle at 0 W",
         )
         h.plant.meter_reads(50)
         await h.await_for(
-            lambda: data.latest_channel_values.get("zone1-main-heat-call") == 1,
+            lambda: data.latest_value("zone1-main-heat-call") == 1,
             "heat call calling at 50 W",
         )
         h.plant.meter_reads(0)
         await h.await_for(
-            lambda: data.latest_channel_values.get("zone1-main-heat-call") == 0,
+            lambda: data.latest_value("zone1-main-heat-call") == 0,
             "heat call idle again at 0 W",
         )
 
@@ -307,17 +307,17 @@ async def test_secondary_pump_power_through_the_sim_meter_becomes_secondary_pump
         assert HCN.secondary_pump_pwr in {ch.Name for ch in p.derived_input_channels}
 
         await h.await_for(
-            lambda: data.latest_channel_values.get(HCN.secondary_pump_running) == 0,
+            lambda: data.latest_value(HCN.secondary_pump_running) == 0,
             "secondary pump off at 0 W",
         )
         h.plant.meter_reads(50)
         await h.await_for(
-            lambda: data.latest_channel_values.get(HCN.secondary_pump_running) == 1,
+            lambda: data.latest_value(HCN.secondary_pump_running) == 1,
             "secondary pump running at 50 W",
         )
         h.plant.meter_reads(20)
         await h.await_for(
-            lambda: data.latest_channel_values.get(HCN.secondary_pump_running) == 0,
+            lambda: data.latest_value(HCN.secondary_pump_running) == 0,
             "secondary pump off at the threshold",
         )
 
@@ -384,13 +384,13 @@ async def test_a_lost_meter_channel_goes_unknown_and_stops_reporting(
         data = h.child1_app.scada.data
         p = meter_thread(h)
         await h.await_for(
-            lambda: data.latest_channel_values.get(HCN.hp_odu_pwr) is not None,
+            lambda: data.latest_value(HCN.hp_odu_pwr) is not None,
             "first hp-odu-pwr reading",
         )
         sent = record_meter_messages(p)
         h.plant.hide({HCN.hp_odu_pwr})
         await h.await_for(
-            lambda: data.latest_channel_values[HCN.hp_odu_pwr] is None,
+            lambda: data.latest_value(HCN.hp_odu_pwr) is None,
             "hp-odu-pwr unknown at the scada",
         )
         received = len(data.recent_channel_values[HCN.hp_odu_pwr])
@@ -400,7 +400,7 @@ async def test_a_lost_meter_channel_goes_unknown_and_stops_reporting(
             "two more capture periods on a live channel",
         )
         assert len(data.recent_channel_values[HCN.hp_odu_pwr]) == received
-        assert data.latest_channel_values[HCN.hp_odu_pwr] is None
+        assert data.latest_value(HCN.hp_odu_pwr) is None
         assert flatlined_names(sent) == [HCN.hp_odu_pwr]
 
 
@@ -418,7 +418,7 @@ async def test_a_short_gap_in_meter_reads_is_not_a_loss(
         data = h.child1_app.scada.data
         p = meter_thread(h)
         await h.await_for(
-            lambda: data.latest_channel_values.get(HCN.hp_odu_pwr) == 0,
+            lambda: data.latest_value(HCN.hp_odu_pwr) == 0,
             "first hp-odu-pwr reading",
         )
         sent = record_meter_messages(p)
@@ -427,18 +427,18 @@ async def test_a_short_gap_in_meter_reads_is_not_a_loss(
         h.plant.hide({HCN.hp_odu_pwr})
         h.plant.meter_reads(700)
         await h.await_for(
-            lambda: data.latest_channel_values[HCN.hp_idu_pwr] == 700,
+            lambda: data.latest_value(HCN.hp_idu_pwr) == 700,
             "a poll inside the gap",
         )
-        assert data.latest_channel_values[HCN.hp_odu_pwr] == 0
+        assert data.latest_value(HCN.hp_odu_pwr) == 0
         h.plant.hide(set())
         await h.await_for(
-            lambda: data.latest_channel_values[HCN.hp_odu_pwr] == 700,
+            lambda: data.latest_value(HCN.hp_odu_pwr) == 700,
             "hp-odu-pwr read again",
         )
         await asyncio.sleep(lost_after_s + 1)
         assert flatlined_names(sent) == []
-        assert data.latest_channel_values[HCN.hp_odu_pwr] == 700
+        assert data.latest_value(HCN.hp_odu_pwr) == 700
 
 
 @pytest.mark.asyncio
@@ -454,18 +454,18 @@ async def test_a_recovered_meter_channel_reports_on_that_poll(
         data = h.child1_app.scada.data
         p = meter_thread(h)
         await h.await_for(
-            lambda: data.latest_channel_values.get(WHITEWIRE) == 0,
+            lambda: data.latest_value(WHITEWIRE) == 0,
             "first whitewire reading",
         )
         h.plant.hide({WHITEWIRE})
         await h.await_for(
-            lambda: data.latest_channel_values[WHITEWIRE] is None,
+            lambda: data.latest_value(WHITEWIRE) is None,
             "whitewire unknown at the scada",
         )
         sent = record_meter_messages(p)
         h.plant.hide(set())
         await h.await_for(
-            lambda: data.latest_channel_values[WHITEWIRE] == 0,
+            lambda: data.latest_value(WHITEWIRE) == 0,
             "whitewire back at the scada",
         )
 
@@ -498,18 +498,18 @@ async def test_a_recovered_transactive_channel_reports_aggregate_power(
         p = meter_thread(h)
         assert HCN.hp_odu_pwr in p.transactive_channel_names
         await h.await_for(
-            lambda: data.latest_channel_values.get(HCN.hp_odu_pwr) == 0,
+            lambda: data.latest_value(HCN.hp_odu_pwr) == 0,
             "first hp-odu-pwr reading",
         )
         h.plant.hide({HCN.hp_odu_pwr})
         await h.await_for(
-            lambda: data.latest_channel_values[HCN.hp_odu_pwr] is None,
+            lambda: data.latest_value(HCN.hp_odu_pwr) is None,
             "hp-odu-pwr unknown at the scada",
         )
         sent = record_meter_messages(p)
         h.plant.hide(set())
         await h.await_for(
-            lambda: data.latest_channel_values[HCN.hp_odu_pwr] == 0,
+            lambda: data.latest_value(HCN.hp_odu_pwr) == 0,
             "hp-odu-pwr back at the same watts",
         )
         assert [m.Payload.Watts for m in sent if isinstance(m.Payload, PowerWatts)] == [0]

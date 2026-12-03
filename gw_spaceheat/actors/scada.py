@@ -723,11 +723,9 @@ class Scada(PrimeActor, ScadaInterface):
 
         self._data.recent_channel_unix_ms[ch.Name] += payload.ScadaReadTimeUnixMsList
         if len(payload.ValueList) > 0:
-            self._data.latest_channel_values[ch.Name] = payload.ValueList[-1]
-            self._data.latest_channel_unix_ms[
-                ch.Name
-            ] = payload.ScadaReadTimeUnixMsList[-1]
-            self._note_temperature_reading(ch.Name)
+            self._record_latest(
+                ch.Name, payload.ValueList[-1], payload.ScadaReadTimeUnixMsList[-1]
+            )
 
     def process_break_service_contract(
         self, from_node: ShNode, payload: BreakServiceContract
@@ -982,9 +980,7 @@ class Scada(PrimeActor, ScadaInterface):
             raise Exception(f"Missing channel name {payload.ChannelName}!")
         self._data.recent_channel_values[ch.Name].append(payload.Value)
         self._data.recent_channel_unix_ms[ch.Name].append(payload.ScadaReadTimeUnixMs)
-        self._data.latest_channel_values[ch.Name] = payload.Value
-        self._data.latest_channel_unix_ms[ch.Name] = payload.ScadaReadTimeUnixMs
-        self._note_temperature_reading(ch.Name)
+        self._record_latest(ch.Name, payload.Value, payload.ScadaReadTimeUnixMs)
         self.note_reading_for_buffer_fresh()
         self._forward_single_reading(payload)
         self.forward_to_channel_subscribers(from_node, ch.Name, payload)
@@ -1017,9 +1013,7 @@ class Scada(PrimeActor, ScadaInterface):
             self._data.recent_channel_unix_ms[ch.Name].append(
                 payload.ScadaReadTimeUnixMs
             )
-            self._data.latest_channel_values[ch.Name] = payload.ValueList[idx]
-            self._data.latest_channel_unix_ms[ch.Name] = payload.ScadaReadTimeUnixMs
-            self._note_temperature_reading(ch.Name)
+            self._record_latest(ch.Name, payload.ValueList[idx], payload.ScadaReadTimeUnixMs)
             # Posts to the derived generator
             capturer = self._layout.parent_node(ch.captured_by_node) if channel_name in self._layout.data_channels else self.node
             if (
@@ -1628,10 +1622,13 @@ class Scada(PrimeActor, ScadaInterface):
                 ),
             )
 
-    def _note_temperature_reading(self, channel_name: str) -> None:
-        """Update that one Fahrenheit key, and rescrub the store when it is a
-        tank layer. A failed conversion goes to the LTN as a warning glitch."""
-        for note in self._data.note_temperature_reading(channel_name):
+    def _record_latest(
+        self, channel_name: str, value: int | None, read_unix_ms: int | None
+    ) -> None:
+        """Record the channel's latest value and read time in the shared data
+        (which updates its Fahrenheit key too). A failed temperature
+        conversion goes to the LTN as a warning glitch."""
+        for note in self._data.record_latest(channel_name, value, read_unix_ms):
             self._send_to(
                 self.ltn,
                 Glitch(

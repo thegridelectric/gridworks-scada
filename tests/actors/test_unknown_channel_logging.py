@@ -8,6 +8,7 @@ from pathlib import Path
 from actors.scada_data import UnknownChannels
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from scada_app import ScadaApp
+from tests.utils.channel_data import set_latest_read_time
 
 CONFIG = Path(__file__).parent.parent / "config"
 
@@ -26,13 +27,12 @@ def test_unknown_channels_separates_no_value_from_stale() -> None:
     data = willow_app().scada.data
     now_ms = int(time.time() * 1000)
     for ch in data.my_channels:
-        data.latest_channel_values[ch.Name] = 1
-        data.latest_channel_unix_ms[ch.Name] = now_ms
+        data.record_latest(ch.Name, 1, now_ms)
     assert data.unknown_channels() == UnknownChannels(no_value=[], stale=[])
 
     data.flush_channel_from_latest(HCN.hp_odu_pwr)
     period_ms = 1000 * data.capture_seconds(data.layout.data_channels[HCN.hp_idu_pwr])
-    data.latest_channel_unix_ms[HCN.hp_idu_pwr] = now_ms - 3 * period_ms
+    set_latest_read_time(data, HCN.hp_idu_pwr, now_ms - 3 * period_ms)
     assert data.unknown_channels() == UnknownChannels(
         no_value=[HCN.hp_odu_pwr], stale=[HCN.hp_idu_pwr]
     )
@@ -45,8 +45,7 @@ def test_a_derived_channel_ages_on_its_own_emit_period() -> None:
     data = willow_app().scada.data
     now_ms = int(time.time() * 1000)
     for ch in data.my_channels:
-        data.latest_channel_values[ch.Name] = 1
-        data.latest_channel_unix_ms[ch.Name] = now_ms
+        data.record_latest(ch.Name, 1, now_ms)
     heat_call = data.layout.derived_channels["zone1-main-heat-call"]
     usable = data.layout.derived_channels["usable-energy"]
     depth1 = data.layout.derived_channels["buffer-depth1"]
@@ -60,7 +59,7 @@ def test_a_derived_channel_ages_on_its_own_emit_period() -> None:
 
     age_ms = 200_000
     for name in (heat_call.Name, usable.Name, depth1.Name):
-        data.latest_channel_unix_ms[name] = now_ms - age_ms
+        set_latest_read_time(data, name, now_ms - age_ms)
     unknown = data.unknown_channels()
     assert heat_call.Name not in unknown.stale
     assert usable.Name in unknown.stale

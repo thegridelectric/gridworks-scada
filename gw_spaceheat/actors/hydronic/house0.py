@@ -523,7 +523,7 @@ class House0Hydronic(ColdJudgmentNode):
         if relay_state is None or relay_state.State != StoreFlowRelay.DischargingStore:
             return False
 
-        store_flow = self.data.latest_channel_values.get(HCN.store_flow) or 0
+        store_flow = self.data.latest_value(HCN.store_flow) or 0
 
         return store_flow > self.PUMP_FLOW_GPM_THRESHOLD * 100
 
@@ -542,7 +542,7 @@ class House0Hydronic(ColdJudgmentNode):
         if relay_state is None or relay_state.State != StoreFlowRelay.DischargingStore:
             return False
 
-        primary_flow = self.data.latest_channel_values.get(HCN.primary_flow) or 0
+        primary_flow = self.data.latest_value(HCN.primary_flow) or 0
         return primary_flow > self.PUMP_FLOW_GPM_THRESHOLD * 100
 
     def hp_in_defrost(self) -> bool:
@@ -697,7 +697,7 @@ class House0Hydronic(ColdJudgmentNode):
         Latest required thermal energy in kWh, derived from SCADA channel.
         Returns 0 if not yet available.
         """
-        val = self.data.latest_channel_values.get(HCN.required_energy, 0)
+        val = self.data.latest_value(HCN.required_energy, 0)
         if val is None:
             val = 0
         return  val / 1000
@@ -712,14 +712,14 @@ class House0Hydronic(ColdJudgmentNode):
         if the channel is not live"""
         if not self.channel_is_live(HCN.hp_idu_pwr):
             return None
-        return self.data.latest_channel_values[HCN.hp_idu_pwr]
+        return self.data.latest_value(HCN.hp_idu_pwr)
 
     def hp_odu_pwr_w(self) -> Optional[float]:
         """Returns the latest Heat Pump outdoor unit power in Watts, or None
         if the channel is not live"""
         if not self.channel_is_live(HCN.hp_odu_pwr):
             return None
-        return self.data.latest_channel_values[HCN.hp_odu_pwr]
+        return self.data.latest_value(HCN.hp_odu_pwr)
 
     def total_hp_pwr_w(self) -> Optional[float]:
         """Returns the latest Heat Pump total power in Watts, or None

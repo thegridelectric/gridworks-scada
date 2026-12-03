@@ -78,7 +78,7 @@ class DistPumpMonitor:
         # --------------------------------------------------------
         # Do we have flow data?
         # --------------------------------------------------------
-        flow_gpm_x100 = h.data.latest_channel_values.get(HCN.dist_flow)
+        flow_gpm_x100 = h.data.latest_value(HCN.dist_flow)
         if flow_gpm_x100 is None:
             h.log("[DistPumpCheck] Dist flow not found in latest channel values")
             return False
@@ -104,7 +104,7 @@ class DistPumpMonitor:
         # --------------------------------------------------------
         power_w = None
         if self.power_channel is not None:
-            power_w = h.data.latest_channel_values.get(self.power_channel)
+            power_w = h.data.latest_value(self.power_channel)
         if is_running(power_w):
             now = time.monotonic()
             if self.running_without_flow_s is None:
@@ -197,7 +197,7 @@ class DistPumpMonitor:
         for circuit in h.layout.hydronic.ZoneCallCircuits:
             heat_call_name = h.layout.heat_call_channel(circuit)
 
-            value = h.data.latest_channel_values.get(heat_call_name)
+            value = h.data.latest_value(heat_call_name)
             if value is None:
                 h.log(
                     f"[DistPumpCheck] {heat_call_name} missing from channel values"

@@ -125,7 +125,7 @@ def rig(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Rig:
 
 def test_one_quiet_channel_is_flatlined_and_the_pico_is_not_missing(rig: Rig) -> None:
     rig.run(5)
-    assert rig.data.latest_channel_values[rig.channel] is not None
+    assert rig.data.latest_value(rig.channel) is not None
     rig.omitting = True
     rig.run(rig.quiet_seconds() + 30)
     quiet = [name for name in rig.flatlined() if name.startswith(rig.omit)]
@@ -133,7 +133,7 @@ def test_one_quiet_channel_is_flatlined_and_the_pico_is_not_missing(rig: Rig) ->
     assert len(quiet) == len(set(quiet))
     assert rig.flatlined() == quiet
     assert rig.missing() == []
-    assert rig.data.latest_channel_values[rig.channel] is None
+    assert rig.data.latest_value(rig.channel) is None
 
 
 def test_a_channel_that_misses_one_post_is_not_flatlined(rig: Rig) -> None:
@@ -143,7 +143,7 @@ def test_a_channel_that_misses_one_post_is_not_flatlined(rig: Rig) -> None:
     rig.omitting = False
     rig.run(rig.quiet_seconds())
     assert rig.flatlined() == []
-    assert rig.data.latest_channel_values[rig.channel] is not None
+    assert rig.data.latest_value(rig.channel) is not None
 
 
 def test_a_plant_that_stops_showing_a_pico_is_reported_once_and_not_channel_by_channel(

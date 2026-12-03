@@ -54,8 +54,8 @@ async def test_scada2_resends_readings_when_link_goes_active(
             )
         )
         await h.await_for(
-            lambda: scada._data.latest_channel_unix_ms[HCN.hp_lwt] == read_time_ms
-            and scada._data.latest_channel_unix_ms[HCN.hp_ewt] == read_time_ms,
+            lambda: scada._data.latest_read_unix_ms(HCN.hp_lwt) == read_time_ms
+            and scada._data.latest_read_unix_ms(HCN.hp_ewt) == read_time_ms,
             "ERROR waiting for the scada to take scada2's first report",
         )
         assert from_scada2(HCN.hp_lwt) == [96_000]

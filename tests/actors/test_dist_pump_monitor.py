@@ -16,6 +16,7 @@ from gwsproto.names.hydronic_spaceheat.channel_names import (
     HydronicSpaceheatZoneChannelNames as HSZoneChannelNames,
 )
 from scada_app import ScadaApp
+from tests.utils.channel_data import set_latest_value
 
 CONFIG = Path(__file__).parent.parent / "config"
 PAIRS = {
@@ -73,16 +74,16 @@ def test_heat_call_channels_are_in_the_layout(leaf_ally: AllTanksLeafAlly) -> No
 
 def test_no_reading_means_no_zone_calling(leaf_ally: AllTanksLeafAlly) -> None:
     for name in heat_call_names(leaf_ally):
-        leaf_ally.data.latest_channel_values.pop(name, None)
+        set_latest_value(leaf_ally.data, name, None)
     assert leaf_ally.dist_pump_monitor._any_zones_calling() is False
 
 
 def test_derived_heat_call_decides(leaf_ally: AllTanksLeafAlly) -> None:
     names = heat_call_names(leaf_ally)
     for name in names:
-        leaf_ally.data.latest_channel_values[name] = 0
+        set_latest_value(leaf_ally.data, name, 0)
     assert leaf_ally.dist_pump_monitor._any_zones_calling() is False
-    leaf_ally.data.latest_channel_values[names[0]] = 1
+    set_latest_value(leaf_ally.data, names[0], 1)
     assert leaf_ally.dist_pump_monitor._any_zones_calling() is True
 
 
@@ -102,20 +103,20 @@ def test_whitewire_power_through_the_derived_generator(
     channel's Threshold (10 W): low power is no call, high power is a call."""
     names = heat_call_names(leaf_ally)
     for name in names:
-        leaf_ally.data.latest_channel_values.pop(name, None)
+        set_latest_value(leaf_ally.data, name, None)
     assert leaf_ally.dist_pump_monitor._any_zones_calling() is False  # no signal yet
 
     power_meter = derived.layout.node(derived.layout.data_channels[
         HSZoneChannelNames(derived.layout.zone_list[0], 1).whitewire_pwr
     ].CapturedByNodeName)
     derived.handle_input_reading(power_meter, whitewire_reading(derived, 0, 3))
-    assert leaf_ally.data.latest_channel_values[names[0]] == 0
+    assert leaf_ally.data.latest_value(names[0]) == 0
     assert leaf_ally.dist_pump_monitor._any_zones_calling() is False
 
     derived.handle_input_reading(power_meter, whitewire_reading(derived, 0, 40))
-    assert leaf_ally.data.latest_channel_values[names[0]] == 1
+    assert leaf_ally.data.latest_value(names[0]) == 1
     assert leaf_ally.dist_pump_monitor._any_zones_calling() is True
 
     derived.handle_input_reading(power_meter, whitewire_reading(derived, 0, 0))
-    assert leaf_ally.data.latest_channel_values[names[0]] == 0
+    assert leaf_ally.data.latest_value(names[0]) == 0
     assert leaf_ally.dist_pump_monitor._any_zones_calling() is False

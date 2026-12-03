@@ -28,6 +28,7 @@ from clock import ManualClock
 from gwsproto.enums import LocalControlTopState, LogLevel, Quantity, SeasonalStorageMode
 from gwsproto.named_types import Glitch
 from weather_source import ForecastPair, SimWeatherSource, WeatherSourceKind, seasonal_fill, sim_forecast
+from tests.utils.channel_data import set_latest_read_time
 
 CONFIG = Path(__file__).parent.parent / "config"
 
@@ -115,7 +116,7 @@ def hot_tanks(actor: DerivedGenerator) -> None:
     data = actor.data
     stamp = int(time.time() * 1000)
     for ch in dispatch_channels(actor.layout):
-        data.latest_channel_unix_ms[ch] = stamp
+        set_latest_read_time(data, ch, stamp)
     for tank in actor.layout.store_tanks.values():
         for ch in (tank.depth1, tank.depth2, tank.depth3):
             data.latest_temperatures_f[ch] = 150.0

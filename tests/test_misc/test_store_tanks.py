@@ -10,6 +10,7 @@ from gwsproto.names.hydronic_spaceheat.helpers import store_tanks
 
 from actors.derived_generator import DerivedGenerator
 from scada_app import ScadaApp
+from tests.utils.channel_data import set_latest_value
 
 CONFIG = Path(__file__).parent.parent / "config"
 
@@ -43,8 +44,8 @@ def test_store_temps_are_none_without_tanks(app: ScadaApp) -> None:
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
     tank1 = actor.layout.store_tanks[1]
-    actor.data.latest_channel_values[tank1.depth1] = 15_000
-    actor.data.latest_channel_values[tank1.depth3] = 12_000
+    set_latest_value(actor.data, tank1.depth1, 15_000)
+    set_latest_value(actor.data, tank1.depth3, 12_000)
     assert actor.hottest_store_temp().f == pytest.approx(150.0, abs=0.1)
     assert actor.coldest_store_temp().f == pytest.approx(120.0, abs=0.1)
 

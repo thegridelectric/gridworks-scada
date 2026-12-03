@@ -89,7 +89,7 @@ class StorePumpMonitor:
         # --------------------------------------------------------
         # Do we have flow data?
         # --------------------------------------------------------
-        flow_gpm_x100 = h.data.latest_channel_values.get(HCN.store_flow)
+        flow_gpm_x100 = h.data.latest_value(HCN.store_flow)
         if flow_gpm_x100 is None:
             h.log("[StorePumpCheck] Store flow not found in latest channel values")
             return False
@@ -117,7 +117,7 @@ class StorePumpMonitor:
         # --------------------------------------------------------
         power_w = None
         if self.power_channel is not None:
-            power_w = h.data.latest_channel_values.get(self.power_channel)
+            power_w = h.data.latest_value(self.power_channel)
         if is_running(power_w):
             now = time.monotonic()
             if self.running_without_flow_s is None:

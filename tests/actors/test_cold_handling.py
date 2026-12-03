@@ -43,6 +43,7 @@ from gwsproto.named_types import (
 from gwsproto.names.core.node_names import CoreNodeNames
 from scada_app import ScadaApp
 from tests.utils.scada_live_test_helper import fixture_config_dir, fresh_buffer
+from tests.utils.channel_data import set_latest_value
 
 LC_NAME = CoreNodeNames.local_control
 WATCH_NAME = CoreNodeNames.cold_watch
@@ -158,14 +159,15 @@ def nolan(tmp_path: Path) -> ColdWatch:
 def put_f(actor: ColdWatch, channel: str, f: float | None) -> None:
     """The channel's latest reading, `f` degrees Fahrenheit in the
     channel's own encoding; None is no reading."""
-    actor.data.latest_channel_values[channel] = (
-        None if f is None else actor.layout.channel_registry.temperature_from_f(channel, f).raw
+    actor.data.record_latest(
+        channel,
+        None if f is None else actor.layout.channel_registry.temperature_from_f(channel, f).raw,
+        None if f is None else int(T0 * 1000),
     )
-    actor.data.latest_channel_unix_ms[channel] = None if f is None else int(T0 * 1000)
 
 
 def calling(actor: ColdWatch, zone: str, is_calling: bool) -> None:
-    actor.data.latest_channel_values[f"{zone}-heat-call"] = 1 if is_calling else 0
+    set_latest_value(actor.data, f"{zone}-heat-call", 1 if is_calling else 0)
 
 
 def glitches(actor: ColdWatch, summary: str) -> list[Glitch]:
@@ -238,7 +240,7 @@ def test_a_thermostat_zone_needs_no_heat_call_to_be_cold(willow: ColdWatch) -> N
 
 def test_setpoints_at_onpeak_start_come_from_the_layout_circuits_only(willow: ColdWatch) -> None:
     put_f(willow, f"{W_ZONE}-set", 70)
-    willow.data.latest_channel_values["zone9-attic-set"] = 65_000  # no circuit's setpoint channel
+    set_latest_value(willow.data, "zone9-attic-set", 65_000)  # no circuit's setpoint channel
     willow.refresh_setpoints_at_onpeak_start()
     assert willow.setpoints_at_onpeak_start == {
         f"{W_ZONE}-set": willow.layout.channel_registry.temperature_from_f(f"{W_ZONE}-set", 70)
@@ -252,9 +254,9 @@ def test_each_channel_is_read_in_its_own_encoding(
     in Celsius x 100: 20.5 C is 68.9 F, not 2 F under 70 F; 19.4 C is."""
     monkeypatch.setattr(willow, "is_onpeak", lambda: True)
     willow.setpoints_at_onpeak_start = {f"{W_ZONE}-set": Temperature(7000, Unit.FahrenheitX100)}
-    willow.data.latest_channel_values[f"{W_ZONE}-temp"] = 2050
+    set_latest_value(willow.data, f"{W_ZONE}-temp", 2050)
     assert willow.is_system_cold(T0) is False
-    willow.data.latest_channel_values[f"{W_ZONE}-temp"] = 1940
+    set_latest_value(willow.data, f"{W_ZONE}-temp", 1940)
     assert willow.is_system_cold(T0) is True
 
 
@@ -409,7 +411,7 @@ def test_the_record_outlives_a_restart_inside_a_long_heat_call(tmp_path: Path) -
     assert [(r.ChannelName, r.Value) for r in record.SetpointList] == [(N_SET, 7000)]
 
     restarted = cold_watch(make_app(NOLAN, ops_path))
-    assert restarted.data.latest_channel_values[N_SET] is None
+    assert restarted.data.latest_value(N_SET) is None
     calling(restarted, N_ZONE, True)
     put_f(restarted, N_TEMP, 67)
     assert restarted.is_system_cold(T0) is True
