@@ -307,6 +307,42 @@ Stop:
     gwstop
 
 
+## The image
+
+Each push to `main` that changes `gw_spaceheat/`, `packages/`, the lock
+or the Dockerfile builds one image for linux/amd64 and linux/arm64 and
+pushes it to `ghcr.io/thegridelectric/scada`, tagged
+`<YYYYMMDD>__<short sha>` (the commit's UTC date and its first seven hex)
+and `latest`. Pin the dated tag; the form is
+
+```
+docker pull ghcr.io/thegridelectric/scada:20261202__4f2ea9f
+```
+
+The full commit sha is inside the image as the label
+`org.opencontainers.image.revision`.
+
+The image runs `gws`, and its command picks the process: `run` (the
+scada) by default, or `ltn run` (the MQTT-side LTN). Each reads its
+layout pair by their deployed names from its config home
+(`~/.config/gridworks/scada` or `~/.config/gridworks/ltn`, the home is
+`/home/scada`) and its settings from `SCADA_` or `LTN_` environment
+variables; there is no `.env`. The Raspberry Pi driver group is not
+installed: the image runs a simulated plant, and a deployed scada runs
+from a checkout on its Pi ("Raspberry Pi Service").
+
+```
+docker run --env-file scada.env -v scada-home:/home/scada ghcr.io/thegridelectric/scada:<tag>
+docker run --env-file ltn.env -v ltn-home:/home/scada ghcr.io/thegridelectric/scada:<tag> ltn run
+```
+
+To build it locally, with the same tag grammar and a `__dirty` suffix so
+it cannot be mistaken for a published image:
+
+```
+docker build -t scada:$(TZ=UTC git show -s --format=%cd --date=format-local:%Y%m%d)__$(git rev-parse --short=7 HEAD)__dirty .
+```
+
 ## Additional Documentation
 
 For deployment, TLS, and editor setup details, see:
