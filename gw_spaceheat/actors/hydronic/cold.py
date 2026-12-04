@@ -175,7 +175,7 @@ class ColdJudgmentNode(HydronicNode):
         return at_onpeak_start if at_onpeak_start is not None else current
 
     def circuit_is_calling(self, circuit: ZoneCallCircuit) -> bool:
-        value = self.data.latest_channel_values.get(self.layout.heat_call_channel(circuit))
+        value = self.data.latest_value(self.layout.heat_call_channel(circuit))
         return value is not None and value >= 1
 
     def cold_critical_zones(self, now_s: float) -> list[ColdZone]:
@@ -322,8 +322,8 @@ class ColdWatch(ColdJudgmentNode):
             name = circuit.SetpointChannelName
             if name is None or circuit.SetpointSource != ZoneSetpointSource.Learned:
                 continue
-            value = self.data.latest_channel_values.get(name)
-            read_ms = self.data.latest_channel_unix_ms.get(name)
+            value = self.data.latest_value(name)
+            read_ms = self.data.latest_read_unix_ms(name)
             if value is None or read_ms is None:
                 continue
             recorded = self.data.recorded_setpoints.get(name)

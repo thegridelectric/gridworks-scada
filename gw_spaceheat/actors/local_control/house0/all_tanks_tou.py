@@ -165,7 +165,6 @@ class AllTanksTouLocalControl(LocalControlTouBase):
             self.refresh_setpoints_at_onpeak_start()
         
         if not (self.heating_forecast and self.buffer_fresh()):
-            self.fill_missing_store_temps()
             if self.time_since_blind is None:
                 self.time_since_blind = time.time()
             elif time.time() - self.time_since_blind > self.BLIND_MINUTES*60:

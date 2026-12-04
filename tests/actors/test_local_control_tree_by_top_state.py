@@ -26,6 +26,7 @@ from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatCha
 from gwsproto.names.hydronic_spaceheat.node_names import HydronicSpaceheatNodeNames as HSNN
 from scada_app import ScadaApp
 from tests.actors.test_cold_handling import CONFIG, NOLAN, WILLOW, heating_ops, hold, make_app, put_f
+from tests.utils.channel_data import set_latest_read_time
 
 ORANGE = ("gw.house0.orange.layout.json", "gw.house0.orange.operational.params.json")
 HOUSE0 = {"willow": WILLOW, "orange": ORANGE}
@@ -289,7 +290,7 @@ def test_nolan_a_blind_band_moves_the_tree_under_scada_blind_and_a_fresh_one_mov
     assert_tree(scada, seen, state_node_handle(scada, CoreNodeNames.local_control_scada_blind))
     for channel in (HCN.buffer.depth1, HCN.buffer.depth3):
         put_f(impl, channel, 120)
-        impl.data.latest_channel_unix_ms[channel] = int(time.time() * 1000)
+        set_latest_read_time(impl.data, channel, int(time.time() * 1000))
     impl.check(now)
     assert impl.top_state == LocalControlTopState.Normal
     assert_tree(scada, seen, state_node_handle(scada, CoreNodeNames.local_control_normal))

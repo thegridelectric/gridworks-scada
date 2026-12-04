@@ -41,9 +41,8 @@ def local_control(app: ScadaApp) -> ShNodeActor:
 def read(data: ScadaData, channel_name: str, value: int, age_periods: float = 0) -> None:
     """A reading of the channel, age_periods capture periods old."""
     period_s = data.capture_seconds(data.layout.data_channels[channel_name])
-    data.latest_channel_values[channel_name] = value
-    data.latest_channel_unix_ms[channel_name] = int(
-        1000 * (time.time() - age_periods * period_s)
+    data.record_latest(
+        channel_name, value, int(1000 * (time.time() - age_periods * period_s))
     )
 
 
@@ -57,7 +56,7 @@ def test_power_accessors_are_none_for_a_reading_past_the_flatline_bound() -> Non
     assert actor.total_hp_pwr_w() == 3_500
 
     read(actor.data, HCN.hp_odu_pwr, 3_000, age_periods=2.2)
-    assert actor.data.latest_channel_values[HCN.hp_odu_pwr] == 3_000
+    assert actor.data.latest_value(HCN.hp_odu_pwr) == 3_000
     assert actor.hp_odu_pwr_w() is None
     assert actor.total_hp_pwr_w() is None
 
@@ -88,7 +87,7 @@ def test_water_temperature_accessors_are_none_past_the_flatline_bound() -> None:
 def test_water_temperature_accessors_are_none_before_any_reading() -> None:
     actor = local_control(make_app(WILLOW))
     assert HCN.hp_lwt in actor.layout.data_channels
-    assert actor.data.latest_channel_values[HCN.hp_lwt] is None
+    assert actor.data.latest_value(HCN.hp_lwt) is None
     assert actor.lwt() is None
     assert actor.ewt() is None
     assert actor.lift_f() is None

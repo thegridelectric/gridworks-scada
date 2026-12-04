@@ -18,6 +18,7 @@ from gwsproto.named_types import FsmEvent, TouWindow
 from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.node_names import HydronicSpaceheatNodeNames as HSNN
 from scada_app import ScadaApp
+from tests.utils.channel_data import set_latest_value
 
 CONFIG = Path(__file__).parent.parent / "config"
 PAIRS = {
@@ -140,7 +141,7 @@ def test_nolan_zone_temperature_reads_through_its_encoding() -> None:
     assert pico_cycler is not None
     channel = "zone1-bedrooms-gw-temp"
     assert pico_cycler.layout.channel_registry.unit(channel) == TelemetryName.CelsiusTimes100
-    pico_cycler.data.latest_channel_values[channel] = 2000
+    set_latest_value(pico_cycler.data, channel, 2000)
     temperature = pico_cycler.channel_temperature(channel)
     assert temperature == Temperature(2000, TelemetryName.CelsiusTimes100)
     assert temperature.f == pytest.approx(68.0)

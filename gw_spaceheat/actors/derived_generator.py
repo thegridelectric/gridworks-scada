@@ -389,7 +389,7 @@ class DerivedGenerator(ShNodeActor):
             if ch_name == payload.ChannelName:
                 value = payload.Value
             else:
-                value = self.data.latest_channel_values.get(ch_name)
+                value = self.data.latest_value(ch_name)
             if value is None:
                 return  # not every input available yet
             values.append(value)
@@ -420,7 +420,7 @@ class DerivedGenerator(ShNodeActor):
             if ch_name == payload.ChannelName:
                 value = payload.Value
             else:
-                value = self.data.latest_channel_values.get(ch_name)
+                value = self.data.latest_value(ch_name)
             if value is None:
                 return  # not every input available yet
             total += value
@@ -574,7 +574,7 @@ class DerivedGenerator(ShNodeActor):
     def _latest_gw_temp_f(self, gw_temp_name: str) -> float | None:
         in_unit = self.layout.channel_registry.unit(gw_temp_name)
         assert in_unit is not None
-        raw = self.data.latest_channel_values.get(gw_temp_name)
+        raw = self.data.latest_value(gw_temp_name)
         if raw is None:
             return None
         return convert_temp_to_f(raw, in_unit)
@@ -620,7 +620,7 @@ class DerivedGenerator(ShNodeActor):
                     self.log(f"Setpoint {dc.Name}: heat-call ended but no gw-temp available to learn setpoint")
 
         if state.heat_call_active is None:
-            latest_heat_call = self.data.latest_channel_values.get(heat_call_name)
+            latest_heat_call = self.data.latest_value(heat_call_name)
             if latest_heat_call is not None:
                 state.heat_call_active = latest_heat_call >= 1
 
@@ -1014,7 +1014,7 @@ class DerivedGenerator(ShNodeActor):
             self.log("Skipping energy update: heating_forecast not yet available")
             return None
 
-        latest_temps_f = self.data.latest_temperatures_f.copy()
+        latest_temps_f = self.data.latest_temperatures_f
 
         # The vessels the mode discharges: every store tank, or the buffer
         # alone, each GALLONS_PER_TANK.
@@ -1106,7 +1106,7 @@ class DerivedGenerator(ShNodeActor):
             max_buffer_usable_kwh += self.LITERS_PER_LAYER * self.WATER_KWH_PER_KG_K * delta_t_celcius
             simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0])]          
         self.log(f"Max buffer usable energy: {round(max_buffer_usable_kwh,1)} kWh")
-        required_energy_kwh = self.data.latest_channel_values.get(HCN.required_energy, 0) / 1000
+        required_energy_kwh = self.data.latest_value(HCN.required_energy, 0) / 1000
         if round(max_buffer_usable_kwh,1) < round(required_energy_kwh,1):
             summary = "Consider changing strategy to use all tanks and not just the buffer"
             details = f"A full buffer will not have enough energy to go through the next on-peak ({round(max_buffer_usable_kwh,1)}<{round(required_energy_kwh,1)} kWh)"

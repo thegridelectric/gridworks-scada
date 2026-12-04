@@ -212,7 +212,6 @@ class BufferOnlyLeafAlly(House0Hydronic):
         then the actuators. The scada answered the offer; the ally has
         nothing to decide about data."""
         self.log("Waking up")
-        self.get_temperatures()
         self._send_to(self.primary_scada, SuitUp(ToNode=CoreNodeNames.primary_scada, FromNode=self.name))
 
         #  Dormant -> Initializing
@@ -245,20 +244,17 @@ class BufferOnlyLeafAlly(House0Hydronic):
     async def initialize(self) -> None:
         """The ally's only Initializing judgment: once the first heating
         forecast and the first fresh buffer are in, and the ally is still
-        Initializing, read the temperatures and judge."""
+        Initializing, judge."""
         await self.data.first_forecast.wait()
         await self.data.buffer_fresh_once.wait()
         if self.state != LeafAllyBufferOnlyState.Initializing:
             return
-        self.get_temperatures()
         self.engage_brain()
 
     def engage_brain(self) -> None:
         self.log(f"State: {self.state}")
         if self.state not in [LeafAllyBufferOnlyState.Dormant, 
                               LeafAllyBufferOnlyState.HpOffNonElectricBackup]:
-            self.get_temperatures()
-
             if self.state == LeafAllyBufferOnlyState.Initializing:
                 if self.data.heating_forecast is None:
                     self.send_warning(
@@ -353,14 +349,16 @@ class BufferOnlyLeafAlly(House0Hydronic):
             if relay.ActorClass == ActorClass.Relay and self.the_boss_of(relay) == self.node
         }
 
-        target_relays: List[ShNode] = list(my_relays - {
-                self.layout.store_charge_discharge_relay, # keep as it was
-                self.layout.hp_failsafe_relay,
-                self.layout.hp_scada_ops_relay, # keep as it was unless on peak
-                self.layout.aquastat_control_relay, # de-energized turns on non-electric backup - only go here if scada is dead!
-                self.layout.hp_loop_on_off, # de-energized keeps telling hp loop valve to change - only go here if scada is dead!
-            }
-        )
+        keep = {
+            self.layout.store_charge_discharge_relay,  # keep as it was
+            self.layout.hp_failsafe_relay,
+            self.layout.hp_scada_ops_relay,  # keep as it was unless on peak
+            self.layout.aquastat_control_relay,  # de-energized turns on the non-electric backup
+        }
+        if self.layout.has_sieg_loop:
+            # de-energized keeps telling the hp loop valve to change
+            keep.add(self.layout.hp_loop_on_off)
+        target_relays: List[ShNode] = list(my_relays - keep)
         target_relays.sort(key=lambda x: x.Name)
         self.log("Initializing actuators")
         self.log("de-energizing most relays")

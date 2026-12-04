@@ -30,6 +30,8 @@ from gwsproto.property_format import LeftRightDotStr, SpaceheatName
 
 
 from actors.config import DEFAULT_OPS_PARAMS_FILE
+from actors.hydronic.store_temps import scrub_and_fill_store_temps, store_layer_names, temperature_channel_names
+from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from sema_to_dc import OperationalParams, decode_operational_params
 
 
@@ -102,6 +104,10 @@ class UnknownChannels(NamedTuple):
 
 
 class ScadaData:
+    CONVERSION_WARNING_REPEAT_S = 24 * 3600
+    """How often a sensor whose value keeps failing to convert to a
+    temperature is reported again."""
+
 
     def __init__(
         self,
@@ -129,16 +135,33 @@ class ScadaData:
         self.my_channels: list[Union[DataChannel, DerivedChannel]] = self.my_data_channels + self.my_derived_channels
         self.recent_machine_states = {}
         self.latest_machine_state: dict[str, SingleMachineState] = {} # latest state by node name
-        self.latest_channel_values: Dict[str, int | None] = {
+        # Each channel's latest raw value and the time the scada read it.
+        # Private: record_latest is the only writer, so the two stay in step
+        # and latest_temperatures_f follows them. Read through latest_value
+        # and latest_read_unix_ms.
+        self._latest_channel_values: Dict[str, int | None] = {
             ch.Name: None for ch in self.my_channels
         }
-        self.latest_channel_unix_ms: Dict[str, int | None] = {
+        self._latest_channel_unix_ms: Dict[str, int | None] = {
             ch.Name: None for ch in self.my_channels
         }
-        # The value a flush cleared from latest_channel_values, by channel
+        # The value a flush cleared from the latest values, by channel
         # name; read through last_real_value.
         self.last_real_channel_values: Dict[str, int] = {}
         self.latest_temperatures_f: Dict[str, float] = {}
+        self._temperature_channels = set(temperature_channel_names(hardware_layout))
+        self._store_layers = store_layer_names(hardware_layout.store_tanks)
+        self._store_layer_set = set(self._store_layers)
+        # Store layer readings as converted, before the scrub and fill: the
+        # only source the store layers of latest_temperatures_f are rebuilt
+        # from, so a filled value is never mistaken for a reading.
+        self._store_readings_f: Dict[str, float] = {}
+        # Channels whose last value did not convert to a temperature, with
+        # when the failure was last reported (unix seconds). A failure is
+        # reported when the channel first fails, then again every
+        # CONVERSION_WARNING_REPEAT_S while it keeps failing; one good
+        # conversion clears the channel.
+        self._unconvertible_since_warned: Dict[str, float] = {}
         # Two one-shot readiness facts the leaf ally awaits before its first
         # judgment: the derived generator sets first_forecast when it stores
         # its first heating forecast; the scada sets buffer_fresh_once the
@@ -181,27 +204,110 @@ class ScadaData:
     def get_my_derived_channels(self) -> List[DerivedChannel]:
         return list(self.layout.derived_channels.values())
 
+    def latest_value(self, channel_name: str, default: int | None = None) -> int | None:
+        """The channel's latest raw value; `default` for a channel the scada
+        does not track. None when the channel has no value yet or was
+        flushed."""
+        return self._latest_channel_values.get(channel_name, default)
+
+    def latest_read_unix_ms(self, channel_name: str) -> int | None:
+        """When the scada read the channel's latest value; None when it has
+        none."""
+        return self._latest_channel_unix_ms.get(channel_name)
+
+    def record_latest(
+        self, channel_name: str, value: int | None, read_unix_ms: int | None
+    ) -> list[str]:
+        """Record a channel's latest raw value and the time the scada read it.
+
+        The only way to change either. A temperature channel's Fahrenheit
+        key is updated in the same call: a value converts and replaces that
+        key, None drops it, and a store layer re-runs the store scrub.
+        Returns a note when conversion fails (see _update_temperature).
+        """
+        self._latest_channel_values[channel_name] = value
+        self._latest_channel_unix_ms[channel_name] = read_unix_ms
+        return self._update_temperature(channel_name)
+
     def channel_has_value(self, channel: str) -> bool:
-        return (
-            channel in self.latest_channel_values
-            and self.latest_channel_values[channel] is not None
-        )
+        return self.latest_value(channel) is not None
 
     def flush_channel_from_latest(self, channel_name: str) -> None:
         """
-        A data channel has flatlined; set its dict value to None
+        A data channel has flatlined; set its value and read time to None
         """
-        if channel_name in self.latest_channel_values and self.latest_channel_values[channel_name] is not None:
+        latest = self.latest_value(channel_name)
+        if latest is not None:
             print(f"Channel {channel_name} flatlined - removing from snapshots!")
-            self.last_real_channel_values[channel_name] = self.latest_channel_values[channel_name]
-        self.latest_channel_values[channel_name] = None
-        self.latest_channel_unix_ms[channel_name] = None
+            self.last_real_channel_values[channel_name] = latest
+        self.record_latest(channel_name, None, None)
+
+    def _update_temperature(self, channel_name: str) -> list[str]:
+        """Set or drop this one key in latest_temperatures_f, from the
+        channel's latest raw value. Called by record_latest only.
+
+        A value converts and replaces that key. None, or a value that does
+        not convert, drops it. A store layer's reading is kept apart in
+        _store_readings_f; the store layers of the shared dict are then
+        rebuilt from those readings, scrubbed, and filled from below; a
+        store cold pipe reading re-runs that pass as well. The
+        dict is kept sorted by channel name. Any other channel is ignored.
+        Returns a note the first time a channel's value fails to convert,
+        then again every CONVERSION_WARNING_REPEAT_S while it keeps failing;
+        a good conversion resets the channel."""
+        if channel_name not in self._temperature_channels:
+            return []
+        notes: list[str] = []
+        is_store_layer = channel_name in self._store_layer_set
+        self.latest_temperatures_f = dict(self.latest_temperatures_f)
+        target =self._store_readings_f if is_store_layer else self.latest_temperatures_f
+        raw = self.latest_value(channel_name)
+        if raw is None:
+            target.pop(channel_name, None)
+        else:
+            try:
+                temperature = self.layout.channel_registry.temperature(channel_name, raw)
+            except Exception as e:
+                now = time.time()
+                last_warned = self._unconvertible_since_warned.get(channel_name)
+                if last_warned is None:
+                    self._unconvertible_since_warned[channel_name] = now
+                    notes.append(f"Temperature conversion failed for {channel_name}: {e}")
+                elif now - last_warned >= self.CONVERSION_WARNING_REPEAT_S:
+                    self._unconvertible_since_warned[channel_name] = now
+                    notes.append(
+                        f"Temperature conversion still failing for {channel_name}: {e}"
+                    )
+                target.pop(channel_name, None)
+            else:
+                self._unconvertible_since_warned.pop(channel_name, None)
+                target[channel_name] = round(temperature.f, 1)
+        if is_store_layer or channel_name == HCN.store_cold_pipe:
+            # The store cold pipe fills the bottom-most missing layer, so a
+            # change there re-runs the store pass too.
+            self._rescrub_store()
+        self.latest_temperatures_f = dict(sorted(self.latest_temperatures_f.items()))
+        return notes
+
+    def _rescrub_store(self) -> None:
+        """Rebuild the store layers of latest_temperatures_f from the store
+        readings alone, then scrub and fill. A value an earlier pass filled
+        in is never carried forward as a reading."""
+        rebuilt = {
+            name: value
+            for name, value in self.latest_temperatures_f.items()
+            if name not in self._store_layer_set
+        }
+        rebuilt.update(self._store_readings_f)
+        self.latest_temperatures_f = scrub_and_fill_store_temps(
+            rebuilt, self._store_layers, HCN.store_cold_pipe
+        )
 
     def last_real_value(self, channel_name: str) -> Optional[int]:
         """The channel's last reading that carried a value, whatever its
         age: the latest value when there is one, else the value a flush
         cleared. None for a channel never read."""
-        latest = self.latest_channel_values.get(channel_name)
+        latest = self.latest_value(channel_name)
         if latest is not None:
             return latest
         return self.last_real_channel_values.get(channel_name)
@@ -279,12 +385,12 @@ class ScadaData:
         return max(inputs)
 
     def flatlined(self, ch: Union[DataChannel, DerivedChannel]) -> bool:
-        if self.latest_channel_unix_ms[ch.Name] is None:
+        if self._latest_channel_unix_ms[ch.Name] is None:
             return True
         # nyquist
         nyquist = 2.1  # https://en.wikipedia.org/wiki/Nyquist_frequency
         if (
-            time.time() - (self.latest_channel_unix_ms[ch.Name] / 1000)
+            time.time() - (self._latest_channel_unix_ms[ch.Name] / 1000)
             > self.capture_seconds(ch) * nyquist
         ):
             return True
@@ -295,11 +401,11 @@ class ScadaData:
         neither: the layout says the house cannot serve it yet."""
         no_value = [
             ch.Name for ch in self.my_reported_channels
-            if self.latest_channel_values[ch.Name] is None
+            if self._latest_channel_values[ch.Name] is None
         ]
         stale = [
             ch.Name for ch in self.my_reported_channels
-            if self.latest_channel_values[ch.Name] is not None and self.flatlined(ch)
+            if self._latest_channel_values[ch.Name] is not None and self.flatlined(ch)
         ]
         return UnknownChannels(no_value=no_value, stale=stale)
 
@@ -311,8 +417,8 @@ class ScadaData:
                 latest_reading_list.append(
                     SingleReading(
                         ChannelName=ch.Name,
-                        Value=self.latest_channel_values[ch.Name],
-                        ScadaReadTimeUnixMs=self.latest_channel_unix_ms[ch.Name],
+                        Value=self._latest_channel_values[ch.Name],
+                        ScadaReadTimeUnixMs=self._latest_channel_unix_ms[ch.Name],
                     )
                 )
         return SnapshotSpaceheat(

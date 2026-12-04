@@ -17,15 +17,18 @@ import pytest
 
 from actors import derived_generator
 from actors.derived_generator import DerivedGenerator
+from actors.hydronic.cold import ColdWatch
 from actors.hydronic.shared import dispatch_channels
+from actors.local_control_loader import LocalControl
 from gwsproto.named_types import DispatchHold, HeatingForecast, SingleReading, WeatherSeasonalTemplateGt
 from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from scada_app import ScadaApp
 from clock import ManualClock
-from gwsproto.enums import LogLevel, Quantity, SeasonalStorageMode
+from gwsproto.enums import LocalControlTopState, LogLevel, Quantity, SeasonalStorageMode
 from gwsproto.named_types import Glitch
 from weather_source import ForecastPair, SimWeatherSource, WeatherSourceKind, seasonal_fill, sim_forecast
+from tests.utils.channel_data import set_latest_read_time
 
 CONFIG = Path(__file__).parent.parent / "config"
 
@@ -113,7 +116,7 @@ def hot_tanks(actor: DerivedGenerator) -> None:
     data = actor.data
     stamp = int(time.time() * 1000)
     for ch in dispatch_channels(actor.layout):
-        data.latest_channel_unix_ms[ch] = stamp
+        set_latest_read_time(data, ch, stamp)
     for tank in actor.layout.store_tanks.values():
         for ch in (tank.depth1, tank.depth2, tank.depth3):
             data.latest_temperatures_f[ch] = 150.0
@@ -163,6 +166,64 @@ def test_usable_energy_does_not_depend_on_the_dispatch_hold(app: ScadaApp) -> No
     assert any(
         isinstance(p, SingleReading) and p.ChannelName == HCN.usable_energy for _, p in sent
     ), sent
+
+
+def read_plant(scada, actor: DerivedGenerator, fahrenheit: float) -> None:
+    """Tank layers and the buffer, as the scada receives them. FahrenheitX100."""
+    names = [
+        layer
+        for tank in actor.layout.store_tanks.values()
+        for layer in (tank.depth1, tank.depth2, tank.depth3)
+    ]
+    names.extend(dispatch_channels(actor.layout))
+    now_ms = int(time.time() * 1000)
+    for name in names:
+        scada.process_single_reading(
+            scada.node,
+            SingleReading(ChannelName=name, Value=round(fahrenheit * 100), ScadaReadTimeUnixMs=now_ms),
+        )
+
+
+def published_usable_wh(actor: DerivedGenerator, scada) -> int:
+    """The generator's minute pass, delivered back through the scada the way a running loop does."""
+    sent: list = []
+    actor._send_to = lambda dst, payload, src=None: sent.append(payload)
+    usable = next(dc for dc in actor.system_models if dc.Name == HCN.usable_energy)
+    actor.handle_system_model(usable)
+    [reading] = [p for p in sent if isinstance(p, SingleReading) and p.ChannelName == HCN.usable_energy]
+    scada.process_single_reading(actor.node, reading)
+    return reading.Value
+
+
+def test_a_dormant_house_with_no_ally_loop_follows_a_cooling_store(app: ScadaApp) -> None:
+    """LocalControl is Dormant and the app is not started, so the
+    ally loop never runs. Readings still arrive at the scada. The generator's
+    pass, which runs in every state, publishes usable-energy from the
+    snapshot, and stores_empty follows it.
+
+    A 79 F store against a 127 F required supply extracts nothing: more than
+    10 F under, the model's own cutoff."""
+    scada = app.scada
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    watch = app.get_communicator_as_type(CoreNodeNames.cold_watch, ColdWatch)
+    local = app.get_communicator_as_type(CoreNodeNames.local_control, LocalControl)
+    assert actor is not None and watch is not None and local is not None
+    local._impl.top_state = LocalControlTopState.Dormant
+    assert local.top_state == LocalControlTopState.Dormant
+
+    actor.data.heating_forecast = a_day_of_forecast(actor).model_copy(update={"RswtF": [127.0] * 48})
+    actor.weather_forecast = a_weather_forecast(actor)
+
+    read_plant(scada, actor, 150.0)
+    hot_wh = published_usable_wh(actor, scada)
+    assert hot_wh > 200
+    assert watch.stores_empty() is False
+
+    read_plant(scada, actor, 79.0)
+    cold_wh = published_usable_wh(actor, scada)
+    assert cold_wh < hot_wh
+    assert cold_wh == 0
+    assert watch.stores_empty() is True
 
 
 def test_buffer_only_usable_energy_is_one_tank_of_water(

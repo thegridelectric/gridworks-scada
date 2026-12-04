@@ -212,15 +212,15 @@ async def test_a_sim_zones_pin_drives_its_heat_call(request: pytest.FixtureReque
 
         h.plant.show({OPTO_INPUT: 1})
         await h.await_for(
-            lambda: data.latest_channel_values.get(HEAT_CALL) == 0, "heat call idle, pin 1"
+            lambda: data.latest_value(HEAT_CALL) == 0, "heat call idle, pin 1"
         )
         h.plant.show({OPTO_INPUT: 0})
         await h.await_for(
-            lambda: data.latest_channel_values.get(HEAT_CALL) == 1, "heat call calling, pin 0"
+            lambda: data.latest_value(HEAT_CALL) == 1, "heat call calling, pin 0"
         )
         h.plant.show({OPTO_INPUT: 1})
         await h.await_for(
-            lambda: data.latest_channel_values.get(HEAT_CALL) == 0, "heat call idle again, pin 1"
+            lambda: data.latest_value(HEAT_CALL) == 0, "heat call idle again, pin 1"
         )
 
 
@@ -234,5 +234,5 @@ async def test_a_sim_zone_already_calling_at_boot_is_seen_at_boot(
         h.start_child1()
         data = h.child1_app.scada.data
         await h.await_for(
-            lambda: data.latest_channel_values.get(HEAT_CALL) == 1, "heat call calling at boot"
+            lambda: data.latest_value(HEAT_CALL) == 1, "heat call calling at boot"
         )

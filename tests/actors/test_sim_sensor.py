@@ -113,18 +113,18 @@ async def test_a_running_scada_holds_what_the_plant_shows(request: pytest.Fixtur
             lambda: data.latest_power_w is not None,
             "the power meter has reported",
         )
-        assert {data.latest_channel_values[name] for name in sim_channels} == {None}
+        assert {data.latest_value(name) for name in sim_channels} == {None}
 
         plant.show({"hp-lwt": 5_200, "store-flow": 250, "store-flow-hz": 1_000_000}, READ_TIME_MS)
         await h.await_for(
-            lambda: data.latest_channel_values.get("hp-lwt") == 5_200
-            and data.latest_channel_values.get("store-flow") == 250,
+            lambda: data.latest_value("hp-lwt") == 5_200
+            and data.latest_value("store-flow") == 250,
             "the scada holds the first values shown",
         )
 
         plant.show({"hp-lwt": 5_260}, READ_TIME_MS + 5_000)
         await h.await_for(
-            lambda: data.latest_channel_values.get("hp-lwt") == 5_260,
+            lambda: data.latest_value("hp-lwt") == 5_260,
             "the scada holds the next value shown",
         )
-        assert data.latest_channel_values["store-flow"] == 250
+        assert data.latest_value("store-flow") == 250

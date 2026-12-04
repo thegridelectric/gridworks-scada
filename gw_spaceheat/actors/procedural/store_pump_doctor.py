@@ -133,11 +133,11 @@ class StorePumpDoctor:
         running_polls = 0
 
         while time.monotonic() < deadline:
-            values = self.host.data.latest_channel_values
-            flow = values.get(HCN.store_flow)
+            data = self.host.data
+            flow = data.latest_value(HCN.store_flow)
             if flow is not None and flow > self.THRESHOLD_FLOW_GPM_X100:
                 return True
-            power_w = None if self.power_channel is None else values.get(self.power_channel)
+            power_w = None if self.power_channel is None else data.latest_value(self.power_channel)
             running_polls = running_polls + 1 if is_running(power_w) else 0
             if running_polls >= 2:
                 return True

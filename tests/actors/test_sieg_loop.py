@@ -1255,8 +1255,7 @@ def test_capabilities_cover_sieg_loop_with_its_three_commands(app: ScadaApp) -> 
 
 
 def read(actor: SiegLoop, channel_name: str, value: int) -> None:
-    actor.data.latest_channel_values[channel_name] = value
-    actor.data.latest_channel_unix_ms[channel_name] = int(time.time() * 1000)
+    actor.data.record_latest(channel_name, value, int(time.time() * 1000))
 
 
 def view_names(line: str) -> set[str]:

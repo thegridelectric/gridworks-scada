@@ -85,7 +85,7 @@ async def test_the_pump_follows_the_heat_pump_through_the_subscriptions(
             return (
                 f"hp-watch {hp_watch.state}, scada holds {latest.State if latest else None}, "
                 f"pump {pump.state}, "
-                f"hp-odu-pwr {scada.data.latest_channel_values.get(HCN.hp_odu_pwr)}"
+                f"hp-odu-pwr {scada.data.latest_value(HCN.hp_odu_pwr)}"
             )
 
         # The sim meter reads 0 W: the first read detects off and the pump stops.
@@ -172,7 +172,7 @@ async def test_under_admin_the_pump_follows_the_heat_pumps_power_not_the_call(
         def where() -> str:
             return (
                 f"hp-watch {hp_watch.state}, hp-boss {hp_boss.state}, call {call.state}, "
-                f"pump {pump.state}, hp-odu-pwr {scada.data.latest_channel_values.get(HCN.hp_odu_pwr)}"
+                f"pump {pump.state}, hp-odu-pwr {scada.data.latest_value(HCN.hp_odu_pwr)}"
             )
 
         # 0 W from the sim meter: the unit sensed off, the pump off, the call open.

@@ -226,9 +226,9 @@ async def test_a_scada_on_the_standing_plant_sees_its_whole_plant(
 
         await h.await_for(
             lambda: data.latest_power_w == 0
-            and all(data.latest_channel_values.get(name) is not None for name in wanted),
+            and all(data.latest_value(name) is not None for name in wanted),
             "the scada holds a value for every channel the plant shows",
         )
 
-        assert data.latest_channel_values["hp-lwt"] == 5_000
+        assert data.latest_value("hp-lwt") == 5_000
         assert link.unsensed_channels == set()

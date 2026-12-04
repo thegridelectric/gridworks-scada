@@ -227,8 +227,6 @@ class LocalControlTouBase(House0Hydronic):
             if self.store_pump_recovery_enabled and self.store_pump_monitor.needs_recovery():
                 await self.store_pump_doctor.run()
 
-            self.get_temperatures()
-
             # Update top state
             if self.top_state in self.COLD_STATES and not self.house_cold and not self.is_onpeak():
                 self.trigger_zones_at_setpoint_offpeak()
@@ -479,9 +477,8 @@ class LocalControlTouBase(House0Hydronic):
                     self.log(f"Trouble with process_wake_up: {e}")
             case SyncedReadings():
                 if self.is_initializing():
-                    # buffer temps are in data.latest_channel_values but not
-                    # yet in self.latest_temperatures_f
-                    self.get_temperatures()
+                    # The scada refreshed latest_temperatures_f from this
+                    # reading before forwarding it.
                     self.log(f"Buffer fresh: {self.buffer_fresh()}")
                     self.engage_brain()
         return Ok(True)

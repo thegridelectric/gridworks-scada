@@ -1,6 +1,7 @@
 """The ally awaits its inputs. `initialize` is the ally's only Initializing
 judgment: it awaits the first forecast and the first fresh buffer, then
-judges once. Until then a contract puts the ally in Initializing with
+judges once. The Fahrenheit snapshot is already on the data path.
+Until then a contract puts the ally in Initializing with
 SuitUp sent and the heat pump not on, and neither the main loop nor a second
 contract judges. The scada's startup order holds the announcement back
 until the first forecast, so an LTN that has no layout.lite cannot offer
@@ -10,6 +11,8 @@ needs. The sim weather source's `release` pin holds the first fetch."""
 
 import asyncio
 import json
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +34,15 @@ from gwsproto.enums import (
     SlowDispatchContractStatus,
     TurnHpOnOff,
 )
-from gwsproto.named_types import FsmEvent, Glitch, GoDormant, LayoutLite, MachineStates, SuitUp
+from gwsproto.named_types import (
+    FsmEvent,
+    Glitch,
+    GoDormant,
+    LayoutLite,
+    MachineStates,
+    SlowDispatchContract,
+    SuitUp,
+)
 from gwsproto.names.core.node_names import CoreNodeNames
 from scada_app import ScadaApp
 from sema_to_dc import load_layout
@@ -107,6 +118,51 @@ def quick_loop(monkeypatch: pytest.MonkeyPatch, *actor_types: type) -> None:
 
 def quick_allies(monkeypatch: pytest.MonkeyPatch) -> None:
     quick_loop(monkeypatch, AllTanksLeafAlly, BufferOnlyLeafAlly)
+
+
+HAZEL = (
+    "gw.house0.no.sieg.hazel.layout.json",
+    "gw.house0.no.sieg.hazel.operational.params.json",
+)
+
+
+def hazel_app() -> ScadaApp:
+    """The sieg-less House0 hazel app, instantiated and not started."""
+    settings = ScadaApp.get_settings()
+    settings.paths.hardware_layout = CONFIG / HAZEL[0]
+    settings.paths.operational_params = CONFIG / HAZEL[1]
+    settings.paths.mkdirs()
+    app = ScadaApp(app_settings=settings)
+    app.instantiate()
+    return app
+
+
+def a_contract(ally: AllTanksLeafAlly) -> SlowDispatchContract:
+    return SlowDispatchContract(
+        ScadaAlias=ally.layout.scada_g_node_alias,
+        StartS=(int(time.time()) // 300) * 300 + 300,
+        DurationMinutes=60,
+        AvgPowerWatts=1000,
+        OilBoilerOn=False,
+        ContractId=str(uuid.uuid4()),
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_all_tanks_ally_on_hazel_takes_a_contract() -> None:
+    """A no-sieg house has no hp-loop relay. Taking a contract still
+    finishes the wake: Initializing, with the judgment task running."""
+    app = hazel_app()
+    ally = app.get_communicator(CoreNodeNames.leaf_ally)._impl
+    assert isinstance(ally, AllTanksLeafAlly)
+    assert ally.state == LeafAllyAllTanksState.Dormant
+    ally._send_to = lambda dst, payload, src=None: None
+    try:
+        ally.process_slow_dispatch_contract(ally.primary_scada, a_contract(ally))
+        assert ally.state == LeafAllyAllTanksState.Initializing
+        assert ally.initialize_task is not None and not ally.initialize_task.done()
+    finally:
+        ally.cancel_initialize()
 
 
 def held_weather(app: ScadaApp) -> SimWeatherSource:

@@ -8,7 +8,6 @@ every zone-call circuit, including one whose place differs from its zone's
 import asyncio
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from gwsproto.data_classes.hydronic_layout import HydronicLayout
@@ -25,6 +24,7 @@ from actors.procedural.store_pump_doctor import StorePumpDoctor
 from actors.procedural.store_pump_monitor import StorePumpMonitor
 from scada_app import ScadaApp
 from sema_to_dc import zero_ten_power_on_volts_times_ten
+from tests.utils.channel_data import set_latest_value
 
 CONFIG = Path(__file__).parent.parent / "config"
 PAIRS = {
@@ -166,13 +166,34 @@ def nolan_layout() -> HydronicLayout:
     return app.hardware_layout
 
 
+class FakeChannelData:
+    """The latest-value side of ScadaData that a circuit host reads."""
+
+    def __init__(self) -> None:
+        self._values: dict[str, int | None] = {}
+        self._read_unix_ms: dict[str, int | None] = {}
+
+    def latest_value(self, channel_name: str, default: int | None = None) -> int | None:
+        return self._values.get(channel_name, default)
+
+    def latest_read_unix_ms(self, channel_name: str) -> int | None:
+        return self._read_unix_ms.get(channel_name)
+
+    def record_latest(
+        self, channel_name: str, value: int | None, read_unix_ms: int | None
+    ) -> list[str]:
+        self._values[channel_name] = value
+        self._read_unix_ms[channel_name] = read_unix_ms
+        return []
+
+
 class CircuitHost:
     """A procedural host on a real layout that records the circuit each zone
     relay command names, in place of sending it."""
 
     def __init__(self, layout: HydronicLayout) -> None:
         self.layout = layout
-        self.data = SimpleNamespace(latest_channel_values={})
+        self.data = FakeChannelData()
         self.commands: list[tuple[str, str]] = []
         self.node = layout.node(CoreNodeNames.local_control)
         self.command_node = layout.node(CoreNodeNames.local_control_normal)
@@ -219,9 +240,9 @@ def test_dist_pump_monitor_reads_a_call_on_a_circuit_away_from_its_zones_place(
     which no zone index reaches."""
     host = CircuitHost(nolan_layout)
     for circuit in nolan_layout.hydronic.ZoneCallCircuits:
-        host.data.latest_channel_values[nolan_layout.heat_call_channel(circuit)] = 0
+        set_latest_value(host.data, nolan_layout.heat_call_channel(circuit), 0)
     [fancoil] = [c for c in nolan_layout.hydronic.ZoneCallCircuits if c.Name == FANCOIL]
-    host.data.latest_channel_values[nolan_layout.heat_call_channel(fancoil)] = 1
+    set_latest_value(host.data, nolan_layout.heat_call_channel(fancoil), 1)
     monitor = DistPumpMonitor(host=host, doctor=DistPumpDoctor(host=host))
     assert monitor._any_zones_calling()
 
@@ -264,16 +285,16 @@ def relay_state(h, node, state: str) -> None:
 def store_pump_commanded_on(h, *, flow_gpm_x100: int, power_w: int) -> StorePumpMonitor:
     relay_state(h, h.layout.store_pump_relay, RelayClosedOrOpen.RelayClosed)
     relay_state(h, h.layout.store_charge_discharge_relay, StoreFlowRelay.DischargingStore)
-    h.data.latest_channel_values[HCN.store_flow] = flow_gpm_x100
-    h.data.latest_channel_values[power_channel_name(h.layout, CirculatorRole.Store)] = power_w
+    set_latest_value(h.data, HCN.store_flow, flow_gpm_x100)
+    set_latest_value(h.data, power_channel_name(h.layout, CirculatorRole.Store), power_w)
     return h.store_pump_monitor
 
 
 def dist_pump_commanded_on(h, *, flow_gpm_x100: int, power_w: int) -> DistPumpMonitor:
     for circuit in h.layout.hydronic.ZoneCallCircuits:
-        h.data.latest_channel_values[h.layout.heat_call_channel(circuit)] = 1
-    h.data.latest_channel_values[HCN.dist_flow] = flow_gpm_x100
-    h.data.latest_channel_values[power_channel_name(h.layout, CirculatorRole.Dist)] = power_w
+        set_latest_value(h.data, h.layout.heat_call_channel(circuit), 1)
+    set_latest_value(h.data, HCN.dist_flow, flow_gpm_x100)
+    set_latest_value(h.data, power_channel_name(h.layout, CirculatorRole.Dist), power_w)
     return h.dist_pump_monitor
 
 
@@ -334,15 +355,15 @@ def test_doctor_attempt_succeeds_on_power_alone(host, doctor_cls, role) -> None:
     the flow meter still dead; one that leaves it humming does not."""
     h = host
     power_channel = power_channel_name(h.layout, role)
-    h.data.latest_channel_values[HCN.store_flow] = 0
-    h.data.latest_channel_values[HCN.dist_flow] = 0
+    set_latest_value(h.data, HCN.store_flow, 0)
+    set_latest_value(h.data, HCN.dist_flow, 0)
 
     doctor = doctor_cls(host=h)
     doctor.MAX_WAIT_SECONDS = 0.5
-    h.data.latest_channel_values[power_channel] = RUNNING_W
+    set_latest_value(h.data, power_channel, RUNNING_W)
     asyncio.run(doctor.run())
     assert doctor.attempts == 0
 
-    h.data.latest_channel_values[power_channel] = STALLED_W
+    set_latest_value(h.data, power_channel, STALLED_W)
     asyncio.run(doctor.run())
     assert doctor.attempts == 1
