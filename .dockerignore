@@ -1,0 +1,11 @@
+# The build context is only what the Dockerfile copies. Everything else
+# stays out, the .env files and the checkout's virtualenvs above all.
+*
+!pyproject.toml
+!uv.lock
+!packages/
+!gw_spaceheat/
+gw_spaceheat/venv
+gw_spaceheat/scratch*
+**/__pycache__
+**/.venv
