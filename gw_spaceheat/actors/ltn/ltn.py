@@ -86,12 +86,17 @@ from actors.ltn.flo_request import (
     load_previous_run,
     next_slot_start_s,
     previous_run_for,
-    rswt_forecast_f,
     save_previous_run,
     seconds_to_slot_start,
-    WATER_KWH_PER_KG_K,
 )
-from heating_curve import LoadHistory, load_forecast_kwh, room_temp_f
+from heating_curve import (
+    WATER_KWH_PER_KG_K,
+    LoadHistory,
+    delta_t_f,
+    load_forecast_kwh,
+    room_temp_f,
+    rswt_f,
+)
 
 
 # The kept copy of the price forecast: the word's bytes, read when the
@@ -958,9 +963,8 @@ class Ltn(PrimeActor):
             rhp = load_forecast_kwh(
                 curve, weather, self.average_zone_temp_f, self.load_history.dist_kwh, self.load_history.oat_f
             )[0]
-            rswt = rswt_forecast_f(curve, [rhp], self.average_zone_temp_f)[0]
-            deltaT = curve.DdDeltaTF/curve.DdPowerKw * rhp
-            deltaT = deltaT if deltaT>0 else 0
+            rswt = rswt_f(curve, rhp, self.average_zone_temp_f)
+            deltaT = delta_t_f(curve, rswt)
             if minus_deltaT:
                 return rswt - deltaT
             return rswt

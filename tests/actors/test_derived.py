@@ -8,10 +8,11 @@ from actors.codec_factories import ScadaMessageDecoder
 from actors.config import ScadaSettings
 from gwsproto.named_types import SendLayout
 from gwsproto.names.core.node_names import CoreNodeNames
+from heating_curve import delta_t_f
 from scada_app import ScadaApp
 
 
-def test_the_heating_curve_sets_the_rswt_quadratic():
+def test_the_derived_generator_reads_the_heating_curves_delta_t():
     scada_app = ScadaApp(app_settings=ScadaSettings())
     settings = scada_app.settings
     if uses_tls(settings):
@@ -27,22 +28,9 @@ def test_the_heating_curve_sets_the_rswt_quadratic():
         'tank1-depth1', 'tank1-depth2', 'tank1-depth3',
     }
 
-    assert derived.ops.HeatingCurve.IntermediateRswtF == 100
-    assert derived.ops.HeatingCurve.IntermediatePowerKw == 1.5
-    assert derived.ops.HeatingCurve.DdRswtF == 150
-    assert derived.ops.HeatingCurve.DdPowerKw == 5.5
-    assert derived.no_power_rswt == 55
-
-    assert abs(derived.rswt_quadratic_params[0] - 0.0004912280701754388) < 0.000001
-    assert abs(derived.rswt_quadratic_params[1] + 0.042807017543859696) < 0.00001
-    assert abs(derived.rswt_quadratic_params[2] - 0.868421052631581) < 0.001
-
-    # Intermediate kw and rswt match
-    assert derived.required_swt(required_kw_thermal=1.5) == 100
-    # design day kw and rswt match
-    assert derived.required_swt(required_kw_thermal=5.5) == 150
-    # try something hotter
-    assert derived.required_swt(required_kw_thermal=8) == 171.7
+    curve = derived.ops.HeatingCurve
+    assert derived.delta_T(150.0) == delta_t_f(curve, 150.0)
+    assert derived.delta_T(0.0) == 0.0
 
 
 def test_the_scada_does_not_decode_scada_params():

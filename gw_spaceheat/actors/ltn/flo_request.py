@@ -10,13 +10,12 @@ from gwsproto.enums import SeasonalStorageMode, WeatherForecastFidelity
 from gwsproto.named_types import (
     FloParams,
     FloPreviousRun,
-    HeatingCurve,
     OperationalParams,
     PriceForecast,
     WaterStore,
 )
 from actors.ltn.market import MARKET_SLOT_S
-from heating_curve import HistoryEntry, load_forecast_kwh
+from heating_curve import HistoryEntry, load_forecast_kwh, rswt_f
 from weather_source import FORECAST_HOURS, ForecastPair, HourlyForecast
 
 MODULE_LOGGER = logging.getLogger(__name__)
@@ -28,18 +27,6 @@ STEP_MINUTES = 60
 # product word retires these two constants.
 PRICE_MAX_USD_MWH = 2000.0
 PRICE_MIN_USD_MWH = -100.0
-
-WATER_KWH_PER_KG_K = 4.184 / 3600
-RSWT_RADIATOR_EXPONENT = 1.3
-
-
-def celsius_to_fahrenheit(celsius: float) -> float:
-    return celsius * (9.0 / 5.0) + 32.0
-
-
-def fahrenheit_to_celsius(fahrenheit: float) -> float:
-    return (fahrenheit - 32.0) * (5.0 / 9.0)
-
 
 class SeasonalFillForecast(ValueError):
     """The forecast pair is a seasonal fill, so the LTN runs no FLO on it."""
@@ -152,30 +139,6 @@ def adjust_load_for_buffer(load_kwh: list[float], buffer_available_kwh: float) -
     return [round(x, 2) for x in load]
 
 
-def rswt_forecast_f(curve: HeatingCurve, load_kwh: Sequence[float], t_room_f: float) -> list[float]:
-    # Module constants; candidate heating.curve fields if houses prove to differ.
-    n = RSWT_RADIATOR_EXPONENT
-    cp = WATER_KWH_PER_KG_K
-
-    mdot = float(curve.MassFlowKgH)
-    q_dd = float(curve.DdPowerKw)
-    t_supply_dd = float(curve.DdRswtF)
-    t_room_dd_f = float(curve.DdRoomTempF)
-
-    t_supply_dd_c = fahrenheit_to_celsius(t_supply_dd)
-    t_room_c = fahrenheit_to_celsius(t_room_f)
-    t_room_dd_c = fahrenheit_to_celsius(t_room_dd_f)
-    
-    rad_scale = t_supply_dd_c - t_room_dd_c - q_dd/(2*mdot*cp)
-
-    rswt_list_f: list[float] = []
-    for q in load_kwh:
-        t_supply_c = t_room_c + rad_scale * (q/q_dd)**(1/n) + q/(2*mdot*cp)
-        rswt_list_f.append(round(celsius_to_fahrenheit(t_supply_c), 2))
-    
-    return rswt_list_f
-
-
 def build_flo_params(
     *,
     ops: OperationalParams,
@@ -208,7 +171,7 @@ def build_flo_params(
     )
     load = load_forecast_kwh(ops.HeatingCurve, weather, t_room_f, last_four_dist_kwh, last_four_oat_f)
     load_adjusted = adjust_load_for_buffer(load, buffer_available_kwh)
-    rswt = rswt_forecast_f(ops.HeatingCurve, load, t_room_f)
+    rswt = [round(rswt_f(ops.HeatingCurve, x, t_room_f), 2) for x in load]
     tanks_modeled = water_store.TotalStoreTanks if storage_mode is SeasonalStorageMode.AllTanks else 1
     return FloParams(
         GNodeAlias=g_node_alias,

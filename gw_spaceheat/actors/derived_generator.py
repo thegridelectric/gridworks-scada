@@ -2,7 +2,6 @@ import time
 import asyncio
 import uuid
 import aiohttp
-import numpy as np
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import Callable, Optional, Protocol, Sequence
@@ -23,13 +22,13 @@ from gwsproto.enums import (
     SeasonalStorageMode, ServiceMode
 )
 from gwsproto.named_types import (
-    HeatingCurve, HeatingForecast, LinearOneDimensionalCalibration,
+    HeatingForecast, LinearOneDimensionalCalibration,
     RequiredEnergyLayered,
     ChannelReadings, SingleReading, SyncedReadings,
     UsableEnergyLayered
 )
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
-from heating_curve import LoadHistory, load_forecast_kwh, room_temp_f
+from heating_curve import LoadHistory, delta_t_f, load_forecast_kwh, room_temp_f, rswt_f
 from scada_app_interface import ScadaAppInterface
 from weather_source import FORECAST_HOURS, ForecastPair
 
@@ -89,9 +88,6 @@ class DerivedGenerator(ShNodeActor):
         self.last_evaluated_strategy = 0
         self.first_required_energy_update_done: bool = False
 
-        # used by the rswt quad params calculator
-        self._cached_curve: Optional[HeatingCurve] = None 
-        self._rswt_quadratic_params: Optional[np.ndarray] = None 
     
         self.log(f"self.timezone: {self.timezone}")
         self.log(f"Heating curve: {self.ops.HeatingCurve}")
@@ -760,34 +756,6 @@ class DerivedGenerator(ShNodeActor):
             )
         )
 
-    @property
-    def no_power_rswt(self) -> float:
-        alpha = self.ops.HeatingCurve.BaselineAlphaTimes10 / 10
-        beta = self.ops.HeatingCurve.BaselineBetaTimes100 / 100
-        return -alpha/beta
-
-    @property
-    def rswt_quadratic_params(self) -> np.ndarray:
-        """Property to get quadratic parameters for calculating heating power 
-        from required source water temp, recalculating if necessary
-        """
-        curve = self.ops.HeatingCurve
-        if curve != self._cached_curve:
-            intermediate_rswt = curve.IntermediateRswtF
-            dd_rswt = curve.DdRswtF
-            intermediate_power = curve.IntermediatePowerKw
-            dd_power = curve.DdPowerKw
-            x_rswt = np.array([self.no_power_rswt, intermediate_rswt, dd_rswt])
-            y_hpower = np.array([0, intermediate_power, dd_power])
-            A = np.vstack([x_rswt**2, x_rswt, np.ones_like(x_rswt)]).T
-            self._rswt_quadratic_params = np.linalg.solve(A, y_hpower)
-            self._cached_curve = curve
-            self.log(f"Calculating rswt_quadratic_params: {self._rswt_quadratic_params}")
-        
-        if self._rswt_quadratic_params is None:
-            raise Exception("_rswt_quadratic_params should have been set here!!")
-        return self._rswt_quadratic_params
-
     def start(self) -> None:
         self.services.add_task(
             asyncio.create_task(self.main(), name="Derived Generator keepalive")
@@ -1215,18 +1183,8 @@ class DerivedGenerator(ShNodeActor):
         return int(required_kwh * 1000)
 
     def delta_T(self, swt: float) -> float:
-        a, b, c = self.rswt_quadratic_params
-        delivered_heat_power = a*swt**2 + b*swt + c
-        dd_delta_t = self.ops.HeatingCurve.DdDeltaTF
-        dd_power = self.ops.HeatingCurve.DdPowerKw
-        d = dd_delta_t/dd_power * delivered_heat_power
-        return d if d>0 else 0
-        
-    def required_swt(self, required_kw_thermal: float) -> float:
-        a, b, c = self.rswt_quadratic_params
-        c2 = c - required_kw_thermal
-        return round((-b + (b**2-4*a*c2)**0.5)/(2*a), 2)
-    
+        return delta_t_f(self.ops.HeatingCurve, swt)
+
     async def get_weather(self, session: aiohttp.ClientSession) -> None:
         self.weather_forecast = await self.services.weather_source.forecast(session)
 
@@ -1257,10 +1215,11 @@ class DerivedGenerator(ShNodeActor):
         hour_end_s = int(now_s) // 3600 * 3600
         self.update_load_history(hour_end_s)
         weather = self.weather_forecast.next_hours(FORECAST_HOURS + 1, hour_end_s - 1)
+        t_room_f = self.room_temp_f()
         load_kwh = load_forecast_kwh(
             self.ops.HeatingCurve,
             weather,
-            self.room_temp_f(),
+            t_room_f,
             self.load_history.dist_kwh,
             self.load_history.oat_f,
         )
@@ -1271,10 +1230,10 @@ class DerivedGenerator(ShNodeActor):
 
         # The house as forecast goes to the LTN for record-keeping; local
         # control's copy carries the overestimation.
-        hf = self.heating_forecast_from(times, load_kwh)
+        hf = self.heating_forecast_from(times, load_kwh, t_room_f)
         self.data.heating_forecast = hf
         self.data.local_control_heating_forecast = self.heating_forecast_from(
-            times, [round(x * boost, 2) for x in load_kwh]
+            times, [round(x * boost, 2) for x in load_kwh], t_room_f
         )
         self.data.first_forecast.set()
         self._send_to(self.ltn, hf)
@@ -1291,13 +1250,16 @@ class DerivedGenerator(ShNodeActor):
             f"{forecast_start.strftime('%Y-%m-%d %H:%M:%S')}"
         )
 
-    def heating_forecast_from(self, times: list[int], load_kwh: list[float]) -> HeatingForecast:
+    def heating_forecast_from(
+        self, times: list[int], load_kwh: list[float], t_room_f: float
+    ) -> HeatingForecast:
         """The 24-hour heating forecast for a load forecast: the required
         supply temperature and its delta-T for each hour's load. The weather
         word carries no id, so the WeatherUid heating.forecast requires is
         fresh per forecast; the next heating.forecast version retires the
         field."""
-        required_swt = [self.required_swt(x) for x in load_kwh]
+        curve = self.ops.HeatingCurve
+        required_swt = [round(rswt_f(curve, x, t_room_f), 2) for x in load_kwh]
         return HeatingForecast(
             FromGNodeAlias=self.layout.scada_g_node_alias,
             Time=times[:24],

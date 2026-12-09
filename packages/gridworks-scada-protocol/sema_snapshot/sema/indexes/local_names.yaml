@@ -167,7 +167,6 @@ types:
   gw1.unit.quantity.projection: unit.quantity.projection
   gw1.zone.call.circuit: zone.call.circuit
   gw1.zone.thermostat: zone.thermostat
-  ha1.params: ha1.params
   heating.curve: heating.curve
   heating.forecast: heating.forecast
   hp.control.box.device.type.gt: hp.control.box.device.type.gt

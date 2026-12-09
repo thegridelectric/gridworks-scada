@@ -1,4 +1,5 @@
-"""The house's hourly heat load, from the heating.curve word.
+"""The house's hourly heat load and required source water temperature
+(RSWT), from the heating.curve word.
 
 The derived generator and the LTN both forecast the load the same way: the
 regression on the curve's AlphaEx6..EtaEx6, fed the last four hours of
@@ -9,6 +10,14 @@ history it reads, so neither app keeps a copy of its own.
 The load is in heat pump thermal kWh (the distribution meter's kWh scaled
 by the curve's RhoTimes100). Any boost for local control's caution, such as
 LoadOverestimationPercent, is the caller's to apply on top.
+
+RSWT is the source water temperature at which the distribution, in
+constant heat call, delivers the load: the curve's ChcMassFlowKgH times
+c_p times the delta-T the curve gives at that temperature,
+max(0, ChcDeltaTInterceptF + ChcDeltaTSwtCoeff * SWT), equals the load
+divided by rho. It is never below the room temperature plus
+RSWT_MIN_ABOVE_ROOM_F: a radiator needs water well above the room to
+deliver heat, and the curve's line is fitted on much hotter water.
 """
 
 from typing import Optional, Sequence
@@ -20,6 +29,11 @@ from weather_source import ForecastPair, HourlyForecast
 
 HISTORY_HOURS = 4
 HOUR_S = 3600
+
+WATER_KWH_PER_KG_K = 4.184 / 3600
+
+# The least RSWT, in °F above the room temperature.
+RSWT_MIN_ABOVE_ROOM_F = 10.0
 
 # The average of the zones is believed only inside this range.
 ROOM_TEMP_RANGE_F = (40.0, 80.0)
@@ -106,6 +120,24 @@ def room_temp_f(zone_temps_f: Sequence[float], fallback_f: float) -> tuple[float
     if average < low or average > high:
         return fallback_f, f"Average house temperature is out of range ({average}°F), setting to {fallback_f}°F"
     return average, f"Average house temperature: {average}°F"
+
+
+def delta_t_f(curve: HeatingCurve, swt_f: float) -> float:
+    """The drop, in °F, from source to return water in constant heat call
+    with source water at `swt_f`; zero where the curve's line goes below
+    zero."""
+    return max(0.0, curve.ChcDeltaTInterceptF + curve.ChcDeltaTSwtCoeff * swt_f)
+
+
+def rswt_f(curve: HeatingCurve, load_kwh: float, t_room_f: float) -> float:
+    """The required source water temperature, in °F, for an hour's load
+    in heat pump thermal kWh: the temperature whose delta_t_f carries the
+    load over ChcMassFlowKgH, and never below `t_room_f` plus
+    RSWT_MIN_ABOVE_ROOM_F."""
+    distribution_kw = max(0.0, load_kwh) / (curve.RhoTimes100 / 100)
+    needed_delta_t_f = distribution_kw / (curve.ChcMassFlowKgH * WATER_KWH_PER_KG_K) * 9 / 5
+    swt_f = (needed_delta_t_f - curve.ChcDeltaTInterceptF) / curve.ChcDeltaTSwtCoeff
+    return max(t_room_f + RSWT_MIN_ABOVE_ROOM_F, swt_f)
 
 
 class LoadHistory:

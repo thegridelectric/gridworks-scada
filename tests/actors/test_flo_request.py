@@ -19,11 +19,10 @@ from actors.ltn.flo_request import (
     load_previous_run,
     next_slot_start_s,
     previous_run_for,
-    rswt_forecast_f,
     save_previous_run,
     seconds_to_slot_start,
 )
-from heating_curve import load_forecast_kwh
+from heating_curve import load_forecast_kwh, rswt_f
 from gwsproto.enums import MarketPriceUnit, MarketProductName, MarketQuantityUnit, SeasonalStorageMode, WeatherForecastFidelity
 from gwsproto.named_types import (
     FloOptimalPath,
@@ -169,10 +168,11 @@ def test_the_buffers_energy_comes_off_the_first_hours() -> None:
     assert adjust_load_for_buffer(base, -1.0) == [3.5, 2.5, 2.5]
 
 
-def test_the_design_day_anchor_returns_its_own_rswt() -> None:
+def test_the_rswt_list_is_the_curves_rswt_for_each_hours_load() -> None:
+    params = build()
     curve = ops().HeatingCurve
-    assert rswt_forecast_f(curve, [curve.DdPowerKw], float(curve.DdRoomTempF)) == [
-        float(curve.DdRswtF)
+    assert params.RswtFList == [
+        round(rswt_f(curve, x, AVERAGE_ZONE_TEMP_F), 2) for x in params.LoadKwhList
     ]
 
 

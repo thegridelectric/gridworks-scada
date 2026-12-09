@@ -5,10 +5,11 @@ title: "heating.curve"
 type: object
 description: >
   A house's thermal / required-source-water-temperature model: the baseline
-  heat-load coefficients, the regression load-forecast coefficients (both as
-  scaled integers), the intermediate and design-day anchor points, the hydronic
-  mass flow for the constant-flow radiator model, and the maximum entering
-  water temperature the emitters tolerate.
+  heat-load coefficients and the regression load-forecast coefficients (both
+  as scaled integers), the fallback indoor temperature, the maximum entering
+  water temperature the emitters tolerate, and the constant-heat-call
+  delta-T regression and mass flow that set the required source water
+  temperature.
 
 properties:
 
@@ -79,38 +80,12 @@ properties:
       energy to load when forming load-history terms of the main house load
       forecast model.
 
-  IntermediatePowerKw:
-    $ref: "https://schemas.electricity.works/formats/positive.float"
-    description: >
-      Heat power, in kW, at the intermediate anchor point.
-
-  IntermediateRswtF:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      Required source water temperature, in degrees F, at the intermediate
-      anchor point.
-
-  DdPowerKw:
-    $ref: "https://schemas.electricity.works/formats/positive.float"
-    description: >
-      Heat power, in kW, at the design-day anchor point.
-
-  DdRswtF:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      Required source water temperature, in degrees F, on the design day.
-
   DdRoomTempF:
     $ref: "https://schemas.electricity.works/formats/positive.int"
     description: >
-      Average indoor air temperature, in degrees F, assumed when the design-day
-      anchor (DdPowerKw, DdRswtF) was chosen.
-
-  DdDeltaTF:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      Design delta-T, in degrees F, between source and return water on the
-      design day.
+      Average indoor air temperature, in degrees F, the main house load
+      forecast model falls back to when measured zone temperatures are
+      unavailable.
 
   MaxEwtF:
     $ref: "https://schemas.electricity.works/formats/positive.int"
@@ -118,10 +93,28 @@ properties:
       The maximum entering water temperature, in degrees F, the distribution
       system tolerates.
 
-  MassFlowKgH:
+  ChcDeltaTInterceptF:
+    type: number
+    description: >
+      Intercept, in degrees F, of the delta-T between source and return water
+      in constant heat call (the most active zone calling for heat at least
+      90% of the hour): delta-T = max(0, ChcDeltaTInterceptF +
+      ChcDeltaTSwtCoeff * SWT), with SWT the source water temperature in
+      degrees F.
+
+  ChcDeltaTSwtCoeff:
+    type: number
+    description: >
+      Increase of the constant-heat-call delta-T, in degrees F, per degree F
+      of source water temperature (see ChcDeltaTInterceptF).
+
+  ChcMassFlowKgH:
     $ref: "https://schemas.electricity.works/formats/positive.int"
     description: >
-      Nominal hydronic mass flow rate, in kilograms per hour.
+      Distribution mass flow rate, in kilograms per hour, in constant heat
+      call. The required source water temperature for a load Q (kWh/h, heat
+      pump side) is the SWT at which ChcMassFlowKgH * c_p * delta-T(SWT)
+      delivers Q divided by rho (RhoTimes100 / 100).
 
   TypeName:
     const: "heating.curve"
@@ -141,14 +134,11 @@ required:
   - ZetaEx6
   - EtaEx6
   - RhoTimes100
-  - IntermediatePowerKw
-  - IntermediateRswtF
-  - DdPowerKw
-  - DdRswtF
   - DdRoomTempF
-  - DdDeltaTF
   - MaxEwtF
-  - MassFlowKgH
+  - ChcDeltaTInterceptF
+  - ChcDeltaTSwtCoeff
+  - ChcMassFlowKgH
   - TypeName
   - Version
 
@@ -168,14 +158,11 @@ examples:
       "ZetaEx6": 293782,
       "EtaEx6": 535515,
       "RhoTimes100": 131,
-      "IntermediatePowerKw": 1.5,
-      "IntermediateRswtF": 100,
-      "DdPowerKw": 5.5,
-      "DdRswtF": 150,
       "DdRoomTempF": 65,
-      "DdDeltaTF": 20,
       "MaxEwtF": 170,
-      "MassFlowKgH": 426,
+      "ChcDeltaTInterceptF": -24.56,
+      "ChcDeltaTSwtCoeff": 0.305,
+      "ChcMassFlowKgH": 511,
       "TypeName": "heating.curve",
       "Version": "000"
     }
@@ -184,8 +171,5 @@ x-gridworks:
   owner: "gridworks-energy"
   axioms:
     - number: 1
-      name: "DesignDayRswtIsHottest"
-      statement: "DdRswtF SHALL be greater than or equal to IntermediateRswtF."
-    - number: 2
-      name: "DesignDayPowerIsLargest"
-      statement: "DdPowerKw SHALL be greater than or equal to IntermediatePowerKw."
+      name: "DeltaTRisesWithSwt"
+      statement: "ChcDeltaTSwtCoeff SHALL be greater than zero."

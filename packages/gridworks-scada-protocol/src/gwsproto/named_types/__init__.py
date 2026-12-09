@@ -57,7 +57,6 @@ from gwsproto.named_types.gpio_sensor_component_gt import (
 )
 from gwsproto.named_types.command_interface import CommandInterface
 from gwsproto.named_types.command_transition import CommandTransition
-from gwsproto.named_types.ha1_params import Ha1Params
 from gwsproto.named_types.hack_oil_off import HackOilOff
 from gwsproto.named_types.hack_oil_on import HackOilOn
 from gwsproto.named_types.flo_tuning_alice import FloTuningAlice
@@ -256,7 +255,6 @@ __all__ = [
     "GpioSensorComponentGt",
     "CommandInterface",
     "CommandTransition",
-    "Ha1Params",
     "HackOilOff",
     "HackOilOn",
     "FloTuningAlice",
