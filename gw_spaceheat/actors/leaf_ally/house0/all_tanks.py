@@ -19,7 +19,7 @@ from gwsproto.enums import  (
 LeafAllyAllTanksState, LeafAllyAllTanksEvent,
 )
 from gwsproto.named_types import (
-    GoDormant, Ha1Params,
+    GoDormant,
     SingleMachineState, SlowContractHeartbeat, SlowDispatchContract, 
     SuitUp
 )
@@ -100,7 +100,6 @@ class AllTanksLeafAlly(House0Hydronic):
             host=self,
             doctor=self.store_pump_doctor,
         )
-        self.log(f"Params: {self.params}")
         self.time_hp_turned_on = None
         self.storage_declared_full = False
         self.storage_full_since = 0
@@ -125,10 +124,6 @@ class AllTanksLeafAlly(House0Hydronic):
     @property
     def contract_hb(self) -> Optional[SlowContractHeartbeat]:
         return self.services.scada.contract_handler.latest_scada_hb
-
-    @property
-    def params(self) -> Ha1Params:
-        return self.data.ha1_params
 
     def start(self) -> None:
         self._send_to(
@@ -314,8 +309,8 @@ class AllTanksLeafAlly(House0Hydronic):
                         self.trigger_event(LeafAllyAllTanksEvent.ElecBufferFull)
                     else:
                         # Heat pump is ramping up
-                        if time.time() - self.time_hp_turned_on < self.params.HpTurnOnMinutes*60:
-                            self.log(f"HP warmup: {round((time.time() - self.time_hp_turned_on)/60, 1)} out of {self.params.HpTurnOnMinutes} min")
+                        if time.time() - self.time_hp_turned_on < self.ops.HpTurnOnMinutes*60:
+                            self.log(f"HP warmup: {round((time.time() - self.time_hp_turned_on)/60, 1)} out of {self.ops.HpTurnOnMinutes} min")
                         # Heat pump is in defrost
                         elif self.hp_in_defrost():
                             if self.defrost_detected_since is None:
@@ -530,12 +525,12 @@ class AllTanksLeafAlly(House0Hydronic):
                 self.send_warning(summary="storage_full_fail", details="Impossible to know if the storage is full, store-cold-pipe not found!")
                 return True
             store_channel_temp = self.data.latest_temperatures_f[store_channel]
-            if store_channel_temp > self.params.MaxEwtF: 
-                self.log(f"Storage is full ({store_channel_temp} > {self.params.MaxEwtF} F).")
+            if store_channel_temp > self.ops.HeatingCurve.MaxEwtF: 
+                self.log(f"Storage is full ({store_channel_temp} > {self.ops.HeatingCurve.MaxEwtF} F).")
                 self.storage_declared_full = True
                 self.storage_full_since = time.time()
                 return True
             else:
-                self.log(f"Storage is not full (store-cold-pipe <= {self.params.MaxEwtF} F).")
+                self.log(f"Storage is not full (store-cold-pipe <= {self.ops.HeatingCurve.MaxEwtF} F).")
                 self.storage_declared_full = False
                 return False

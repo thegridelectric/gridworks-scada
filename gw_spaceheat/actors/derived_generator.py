@@ -23,7 +23,7 @@ from gwsproto.enums import (
     SeasonalStorageMode, ServiceMode
 )
 from gwsproto.named_types import (
-    Ha1Params, HeatingForecast, LinearOneDimensionalCalibration,
+    HeatingCurve, HeatingForecast, LinearOneDimensionalCalibration,
     RequiredEnergyLayered,
     ChannelReadings, SingleReading, SyncedReadings,
     UsableEnergyLayered
@@ -90,11 +90,11 @@ class DerivedGenerator(ShNodeActor):
         self.first_required_energy_update_done: bool = False
 
         # used by the rswt quad params calculator
-        self._cached_params: Optional[Ha1Params] = None 
+        self._cached_curve: Optional[HeatingCurve] = None 
         self._rswt_quadratic_params: Optional[np.ndarray] = None 
     
         self.log(f"self.timezone: {self.timezone}")
-        self.log(f"Params: {self.params}")
+        self.log(f"Heating curve: {self.ops.HeatingCurve}")
         self.weather_forecast: Optional[ForecastPair] = None
         self.load_history = LoadHistory()
 
@@ -761,13 +761,9 @@ class DerivedGenerator(ShNodeActor):
         )
 
     @property
-    def params(self) -> Ha1Params:
-        return self.data.ha1_params
-    
-    @property
     def no_power_rswt(self) -> float:
-        alpha = self.params.AlphaTimes10 / 10
-        beta = self.params.BetaTimes100 / 100
+        alpha = self.ops.HeatingCurve.BaselineAlphaTimes10 / 10
+        beta = self.ops.HeatingCurve.BaselineBetaTimes100 / 100
         return -alpha/beta
 
     @property
@@ -775,16 +771,17 @@ class DerivedGenerator(ShNodeActor):
         """Property to get quadratic parameters for calculating heating power 
         from required source water temp, recalculating if necessary
         """
-        if self.params != self._cached_params:
-            intermediate_rswt = self.params.IntermediateRswtF
-            dd_rswt = self.params.DdRswtF
-            intermediate_power = self.params.IntermediatePowerKw
-            dd_power = self.params.DdPowerKw
+        curve = self.ops.HeatingCurve
+        if curve != self._cached_curve:
+            intermediate_rswt = curve.IntermediateRswtF
+            dd_rswt = curve.DdRswtF
+            intermediate_power = curve.IntermediatePowerKw
+            dd_power = curve.DdPowerKw
             x_rswt = np.array([self.no_power_rswt, intermediate_rswt, dd_rswt])
             y_hpower = np.array([0, intermediate_power, dd_power])
             A = np.vstack([x_rswt**2, x_rswt, np.ones_like(x_rswt)]).T
             self._rswt_quadratic_params = np.linalg.solve(A, y_hpower)
-            self._cached_params = self.params
+            self._cached_curve = curve
             self.log(f"Calculating rswt_quadratic_params: {self._rswt_quadratic_params}")
         
         if self._rswt_quadratic_params is None:
@@ -1097,7 +1094,7 @@ class DerivedGenerator(ShNodeActor):
             self.last_evaluated_strategy = time.time()
         else:
             return
-        simulated_layers = [self.params.MaxEwtF]*3   
+        simulated_layers = [self.ops.HeatingCurve.MaxEwtF]*3   
         max_buffer_usable_kwh = 0
         while True:
             if round(self.rwt_f(simulated_layers[0])) == round(simulated_layers[0]):
@@ -1175,7 +1172,7 @@ class DerivedGenerator(ShNodeActor):
         else:
             raise Exception(f"not prepared for seasonal storage mode {self.ops.FamilyParams.SeasonalStorageMode}")
 
-        simulated_layers = [self.params.MaxEwtF + 10] * num_layers
+        simulated_layers = [self.ops.HeatingCurve.MaxEwtF + 10] * num_layers
         max_storage_kwh = 0
         while True:
             if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
@@ -1201,9 +1198,9 @@ class DerivedGenerator(ShNodeActor):
                 )
                 if 12<=t.hour<=15
             ])
-            midday_expected_lwt = min(midday_highest_rswt*1.3, self.params.MaxEwtF) # Assume 30% higher water temperature than highest rswt
-            midday_cop = self.params.CopIntercept + self.params.CopLwtMinusOatCoeff*max(0, midday_expected_lwt - midday_oat)
-            afternoon_missing_kWh = afternoon_kWh - (0.8*4*self.params.HpMaxKwEl*midday_cop - midday_kWh) # assume 80% of max power (defrosts, turn on)
+            midday_expected_lwt = min(midday_highest_rswt*1.3, self.ops.HeatingCurve.MaxEwtF) # Assume 30% higher water temperature than highest rswt
+            midday_cop = self.ops.CopCurve.Intercept + self.ops.CopCurve.LwtMinusOatCoeff*max(0, midday_expected_lwt - midday_oat)
+            afternoon_missing_kWh = afternoon_kWh - (0.8*4*self.ops.HpMaxKwEl*midday_cop - midday_kWh) # assume 80% of max power (defrosts, turn on)
             if afternoon_missing_kWh<0:
                 required = morning_kWh
             else:
@@ -1220,8 +1217,8 @@ class DerivedGenerator(ShNodeActor):
     def delta_T(self, swt: float) -> float:
         a, b, c = self.rswt_quadratic_params
         delivered_heat_power = a*swt**2 + b*swt + c
-        dd_delta_t = self.params.DdDeltaTF
-        dd_power = self.params.DdPowerKw
+        dd_delta_t = self.ops.HeatingCurve.DdDeltaTF
+        dd_power = self.ops.HeatingCurve.DdPowerKw
         d = dd_delta_t/dd_power * delivered_heat_power
         return d if d>0 else 0
         

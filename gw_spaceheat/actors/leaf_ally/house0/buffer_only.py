@@ -20,7 +20,7 @@ from transitions import Machine
 from actors.hydronic.house0 import House0Hydronic
 from scada_app_interface import ScadaAppInterface
 from gwsproto.named_types import (
-    GoDormant, Ha1Params,
+    GoDormant,
     SingleMachineState, SlowContractHeartbeat, SlowDispatchContract, SuitUp
 )
 from gwsproto.names.core.node_names import CoreNodeNames
@@ -83,7 +83,6 @@ class BufferOnlyLeafAlly(House0Hydronic):
             host=self,
             doctor=self.store_pump_doctor,
         )
-        self.log(f"Params: {self.params}")
         self.time_buffer_full = 0
 
     @property
@@ -103,10 +102,6 @@ class BufferOnlyLeafAlly(House0Hydronic):
     @property
     def contract_hb(self) -> Optional[SlowContractHeartbeat]:
         return self.services.scada.contract_handler.latest_scada_hb
-
-    @property
-    def params(self) -> Ha1Params:
-        return self.data.ha1_params
 
     def start(self) -> None:
         self._send_to(

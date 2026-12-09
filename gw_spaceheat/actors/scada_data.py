@@ -22,7 +22,6 @@ from gwsproto.named_types import (
 )
 
 from gwsproto.named_types import (
-    Ha1Params,
     HeatingForecast,
     SnapshotSpaceheat,
 )
@@ -124,7 +123,6 @@ class ScadaData:
         # optimization values (OPS-408's live-update transport is the eventual
         # writer).
         self.ops: OperationalParams = ops
-        self.ha1_params: Ha1Params = self.make_ha1_params(ops)
         # The last reading each learned zone setpoint channel carried, kept
         # across restarts (actors/hydronic/cold.py).
         self.recorded_setpoints: dict[SpaceheatName, SingleReading] = load_recorded_setpoints(
@@ -186,24 +184,6 @@ class ScadaData:
         self.local_control_heating_forecast: HeatingForecast | None = None
         self.recent_fsm_reports = {}
         self.flush_recent_readings()
-
-    def make_ha1_params(self, ops: OperationalParams) -> Ha1Params:
-        return Ha1Params(
-            AlphaTimes10=ops.HeatingCurve.BaselineAlphaTimes10,
-            BetaTimes100=ops.HeatingCurve.BaselineBetaTimes100,
-            GammaEx6=ops.HeatingCurve.BaselineGammaEx6,
-            IntermediatePowerKw=ops.HeatingCurve.IntermediatePowerKw,
-            IntermediateRswtF=ops.HeatingCurve.IntermediateRswtF,
-            DdPowerKw=ops.HeatingCurve.DdPowerKw,
-            DdRswtF=ops.HeatingCurve.DdRswtF,
-            DdDeltaTF=ops.HeatingCurve.DdDeltaTF,
-            HpMaxKwEl=ops.HpMaxKwEl,
-            MaxEwtF=ops.HeatingCurve.MaxEwtF,
-            LoadOverestimationPercent=ops.LoadOverestimationPercent,
-            CopIntercept=ops.CopCurve.Intercept,
-            CopLwtMinusOatCoeff=ops.CopCurve.LwtMinusOatCoeff,
-            HpTurnOnMinutes=ops.HpTurnOnMinutes,
-        )
 
     def get_my_data_channels(self) -> List[DataChannel]:
         return list(self.layout.data_channels.values())

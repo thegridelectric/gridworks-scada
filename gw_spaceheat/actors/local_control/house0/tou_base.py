@@ -19,7 +19,7 @@ from gwsproto.enums import (
     LocalControlTopState,
 )
 from gwsproto.named_types import (ActuatorsReady,
-            GoDormant,  Ha1Params, HeatingForecast,
+            GoDormant, HeatingForecast,
             SingleMachineState, WakeUp)
 from gwsproto.names.house0.node_names import House0NodeNames
 
@@ -83,7 +83,6 @@ class LocalControlTouBase(House0Hydronic):
             model_attribute="top_state",
         )  
         self.top_state = LocalControlTopState.Normal
-        self.log(f"Params: {self.params}")
         self.set_command_tree(boss_node=self.normal_node)
         self.actuators_initialized = False
         self.actuators_ready = False
@@ -136,10 +135,6 @@ class LocalControlTouBase(House0Hydronic):
         for when the scada has missing data (forecasts / temperatures)
         """
         return self.layout.local_control_scada_blind_node
-
-    @property
-    def params(self) -> Ha1Params:
-        return self.data.ha1_params
 
     @property
     def heating_forecast(self) -> HeatingForecast | None:

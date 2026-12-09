@@ -642,7 +642,7 @@ def test_buffer_empty_judges_depth1_against_the_three_hour_rswt(
 def test_buffer_empty_threshold_is_capped_ten_under_max_ewt(
     actor: House0Hydronic,
 ) -> None:
-    assert actor.data.ha1_params.MaxEwtF == 170
+    assert actor.ops.HeatingCurve.MaxEwtF == 170
     set_forecast(actor, [175.0] * 3, [10.0] * 3)
     set_temps(actor, buffer_depth1=160.0)
     assert actor.is_buffer_empty() is False  # threshold is 160, not 175

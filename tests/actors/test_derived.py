@@ -11,7 +11,7 @@ from gwsproto.names.core.node_names import CoreNodeNames
 from scada_app import ScadaApp
 
 
-def test_ha1_params_set_the_rswt_quadratic():
+def test_the_heating_curve_sets_the_rswt_quadratic():
     scada_app = ScadaApp(app_settings=ScadaSettings())
     settings = scada_app.settings
     if uses_tls(settings):
@@ -27,10 +27,10 @@ def test_ha1_params_set_the_rswt_quadratic():
         'tank1-depth1', 'tank1-depth2', 'tank1-depth3',
     }
 
-    assert derived.params.IntermediateRswtF == 100
-    assert derived.params.IntermediatePowerKw == 1.5
-    assert derived.params.DdRswtF == 150
-    assert derived.params.DdPowerKw == 5.5
+    assert derived.ops.HeatingCurve.IntermediateRswtF == 100
+    assert derived.ops.HeatingCurve.IntermediatePowerKw == 1.5
+    assert derived.ops.HeatingCurve.DdRswtF == 150
+    assert derived.ops.HeatingCurve.DdPowerKw == 5.5
     assert derived.no_power_rswt == 55
 
     assert abs(derived.rswt_quadratic_params[0] - 0.0004912280701754388) < 0.000001
