@@ -48,7 +48,7 @@ from gwsproto.data_classes.hydronic_layout import HydronicLayout
 from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.enums import (
     LogLevel,
-    MarketPriceUnit, MarketQuantityUnit, Quantity,
+    MarketPriceUnit, MarketQuantityUnit,
     TelemetryName, RelayClosedOrOpen, SeasonalStorageMode,
     SlowDispatchContractStatus, ServiceMode
 )
@@ -83,7 +83,6 @@ from actors.ltn.flo_request import (
     SeasonalFillForecast,
     StoreState,
     build_flo_params,
-    load_forecast_kwh,
     load_previous_run,
     next_slot_start_s,
     previous_run_for,
@@ -92,6 +91,7 @@ from actors.ltn.flo_request import (
     seconds_to_slot_start,
     WATER_KWH_PER_KG_K,
 )
+from heating_curve import LoadHistory, load_forecast_kwh, room_temp_f
 
 
 # The kept copy of the price forecast: the word's bytes, read when the
@@ -206,8 +206,7 @@ class Ltn(PrimeActor):
         self.recommendation: FloRecommendation | None = None
         self._previous_run_file = Path(f"{self.settings.paths.data_dir}/previous_run.json")
         self.previous_run: FloPreviousRun | None = load_previous_run(self._previous_run_file)
-        self.last_four_dist_kwh: list[tuple[int, float | None] | None] = []
-        self.last_four_oat_f: list[tuple[int, float | None] | None] = []
+        self.load_history = LoadHistory()
 
         if self.settings.dashboard.print_gui:
             self.dashboard = Dashboard(
@@ -660,8 +659,7 @@ class Ltn(PrimeActor):
         t, m, b, th1, th2 = result
 
         self.average_zone_temp_f = await self.average_house_temperature_f()
-        await self.update_dist_kwh_history(slot_start_s)
-        await self.update_oat_f_history(slot_start_s)
+        self.update_load_history(slot_start_s)
         buffer_available_kwh = await self.get_buffer_available_kwh()
         
         try:
@@ -676,8 +674,8 @@ class Ltn(PrimeActor):
                 store=StoreState(t, m, b, th1, th2, hp_on=not self.hp_is_off),
                 buffer_available_kwh=buffer_available_kwh,
                 t_room_f=self.average_zone_temp_f,
-                last_four_dist_kwh=self.last_four_dist_kwh,
-                last_four_oat_f=self.last_four_oat_f,
+                last_four_dist_kwh=self.load_history.dist_kwh,
+                last_four_oat_f=self.load_history.oat_f,
                 g_node_alias=self.g_node_alias,
                 start_unix_s=slot_start_s,
                 created_ms=int(self.plant_clock.now() * 1000),
@@ -957,7 +955,9 @@ class Ltn(PrimeActor):
         try:
             curve = self.ops.HeatingCurve
             weather = self.weather_forecast.next_hours(1, self.plant_clock.now())
-            rhp = load_forecast_kwh(curve, weather, self.average_zone_temp_f, self.last_four_dist_kwh, self.last_four_oat_f)[0]
+            rhp = load_forecast_kwh(
+                curve, weather, self.average_zone_temp_f, self.load_history.dist_kwh, self.load_history.oat_f
+            )[0]
             rswt = rswt_forecast_f(curve, [rhp], self.average_zone_temp_f)[0]
             deltaT = curve.DdDeltaTF/curve.DdPowerKw * rhp
             deltaT = deltaT if deltaT>0 else 0
@@ -1133,54 +1133,20 @@ class Ltn(PrimeActor):
             self.log(f"Something failed in get_buffer_available_kwh ({e}), returning 0 kWh")
             return 0
         
-    async def update_dist_kwh_history(self, slot_start_s: int) -> None:
-        """The last four hours of distribution energy."""
-        finished_hour_s = slot_start_s - 3600
-        raw_wh = self.latest_channel_values.get(HCN.last_hour_dist_energy)
-        previous_load_kwh = None if raw_wh is None else raw_wh / 1000
-        entry = (finished_hour_s, previous_load_kwh)
-        self.last_four_dist_kwh = [
-            None if item is None or slot_start_s - item[0] > 4 * 3600 else item
-            for item in self.last_four_dist_kwh
-        ]
-        last = self.last_four_dist_kwh[-1] if self.last_four_dist_kwh else None
-        if last is not None and last[0] == finished_hour_s:
-            self.last_four_dist_kwh[-1] = entry
-        else:
-            self.last_four_dist_kwh = (self.last_four_dist_kwh + [entry])[-4:]
-        self.log(f"Dist energy, last 4 hours (slot, kWh): {self.last_four_dist_kwh}")
-
-    async def update_oat_f_history(self, slot_start_s: int) -> None:
-        """The last four hours of outdoor temperature."""
-        if self.weather_forecast is None:
-            return
-        finished_hour_s = slot_start_s - 3600
-        starts = self.weather_forecast.slice_starts()
-        oat_f = self.weather_forecast.unscaled(Quantity.Temperature)
-        this_hour_oat_f = oat_f[min(range(len(starts)), key=lambda i: abs(starts[i] - finished_hour_s))] if starts else None
-        entry = (finished_hour_s, this_hour_oat_f)
-        self.last_four_oat_f = [
-            None if item is None or slot_start_s - item[0] > 4 * 3600 else item
-            for item in self.last_four_oat_f
-        ]
-        last = self.last_four_oat_f[-1] if self.last_four_oat_f else None
-        if last is not None and last[0] == finished_hour_s:
-            self.last_four_oat_f[-1] = entry
-        else:
-            self.last_four_oat_f = (self.last_four_oat_f + [entry])[-4:]
-        self.log(f"OAT, last 4 hours (slot, °F): {self.last_four_oat_f}")
+    def update_load_history(self, slot_start_s: int) -> None:
+        """The last four hours of distribution energy and outdoor temperature."""
+        self.load_history.update(
+            slot_start_s,
+            self.latest_channel_values.get(HCN.last_hour_dist_energy),
+            self.weather_forecast,
+        )
+        self.log(f"Dist energy, last 4 hours (slot, kWh): {self.load_history.dist_kwh}")
+        self.log(f"OAT, last 4 hours (slot, °F): {self.load_history.oat_f}")
 
     async def average_house_temperature_f(self) -> float:
-        dd_room_temp_f = float(self.ops.HeatingCurve.DdRoomTempF)
         _, zone_temps, _, _ = self._get_zone_info()
-        if not zone_temps:
-            self.log("No zone temperatures available, setting average temperature to DdRoomTempF")
-            return dd_room_temp_f
-        average_temp = round(sum(zone_temps.values()) / len(zone_temps), 1)
-        if average_temp < 40 or average_temp > 80:
-            self.log(f"Average house temperature is out of range ({average_temp}°F), setting to DdRoomTempF")
-            return dd_room_temp_f
-        self.log(f"Average house temperature: {average_temp}°F")
+        average_temp, note = room_temp_f(list(zone_temps.values()), float(self.ops.HeatingCurve.DdRoomTempF))
+        self.log(note)
         return average_temp
 
     async def get_weather(self, session: aiohttp.ClientSession) -> None:

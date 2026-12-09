@@ -580,8 +580,10 @@ def test_a_store_with_no_valid_reading_stays_empty(actor: House0Hydronic) -> Non
 def set_forecast(
     actor: House0Hydronic, rswt_f: list[float], delta_t_f: list[float]
 ) -> None:
+    """Both of the scada's heating forecasts, so the predicates see it
+    whichever one the actor reads."""
     n = len(rswt_f)
-    actor.data.heating_forecast = HeatingForecast(
+    forecast = HeatingForecast(
         FromGNodeAlias=actor.layout.ltn_g_node_alias,
         Time=[int(time.time()) + 3600 * i for i in range(n)],
         AvgPowerKw=[1.0] * n,
@@ -589,6 +591,8 @@ def set_forecast(
         RswtDeltaTF=delta_t_f,
         WeatherUid="d5a2b8f6-7c4e-4f1a-9b3d-2e6c8a0f1b47",
     )
+    actor.data.heating_forecast = forecast
+    actor.data.local_control_heating_forecast = forecast
 
 
 def set_temps(actor: House0Hydronic, **temps_f: float) -> None:

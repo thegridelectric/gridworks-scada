@@ -15,7 +15,7 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from actors import derived_generator
+from actors import LeafAlly, derived_generator
 from actors.derived_generator import DerivedGenerator
 from actors.hydronic.cold import ColdWatch
 from actors.hydronic.shared import dispatch_channels
@@ -339,7 +339,7 @@ def test_required_energy_at_every_hour_of_every_weekday(
     hot_tanks(actor)
     for hour in range(24):
         now = pin_clock(monkeypatch, actor, hour, day)
-        actor.data.heating_forecast = a_day_of_forecast(actor, now.timestamp())
+        actor.data.local_control_heating_forecast = a_day_of_forecast(actor, now.timestamp())
         actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
         required_wh = actor.compute_required_energy_wh()
         assert isinstance(required_wh, int) and required_wh >= 0, f"day {day} hour {hour}"
@@ -356,7 +356,7 @@ def test_required_energy_without_a_weather_forecast_says_so(
     assert actor is not None
     hot_tanks(actor)
     now = pin_clock(monkeypatch, actor, hour)
-    actor.data.heating_forecast = a_day_of_forecast(actor, now.timestamp())
+    actor.data.local_control_heating_forecast = a_day_of_forecast(actor, now.timestamp())
     actor.weather_forecast = None
     with pytest.raises(RuntimeError, match="weather forecast"):
         actor.compute_required_energy_wh()
@@ -477,6 +477,36 @@ async def test_a_forecast_filled_for_want_of_a_wind_series_raises_a_warning_glit
     assert "WindSpeed" in details and weather.bundle.Name in details
     assert actor.data.heating_forecast is not None
     assert actor.weather_forecast is fill
+
+
+@pytest.mark.asyncio
+async def test_only_local_control_reads_the_overestimated_load(sim_weather_app: ScadaApp) -> None:
+    """One load forecast, two heating forecasts: local control's carries
+    the ops word's LoadOverestimationPercent; the leaf ally, the cold watch
+    and the LTN's copy are the house as forecast."""
+    app = sim_weather_app
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    local = app.get_communicator_as_type(CoreNodeNames.local_control, LocalControl)
+    ally = app.get_communicator_as_type(CoreNodeNames.leaf_ally, LeafAlly)
+    watch = app.get_communicator_as_type(CoreNodeNames.cold_watch, ColdWatch)
+    assert actor is not None and local is not None and ally is not None and watch is not None
+    actor.data.ops = actor.ops.model_copy(update={"LoadOverestimationPercent": 20})
+    actor.first_required_energy_update_done = True
+    sent: list = []
+    actor._send_to = lambda dst, payload, src=None: sent.append(payload)
+    async with aiohttp.ClientSession() as session:
+        await actor.get_forecasts(session)
+
+    house = actor.data.heating_forecast
+    boosted = actor.data.local_control_heating_forecast
+    assert house is not None and boosted is not None
+    assert house.Time == boosted.Time
+    assert any(load > 0 for load in house.AvgPowerKw)
+    assert boosted.AvgPowerKw == [round(load * 1.2, 2) for load in house.AvgPowerKw]
+    assert local._impl.heating_forecast is boosted
+    assert ally._impl.heating_forecast is house
+    assert watch.heating_forecast is house
+    assert [p for p in sent if isinstance(p, HeatingForecast)] == [house]
 
 
 def test_circulator_running_emits_on_change_and_on_the_period(

@@ -29,6 +29,7 @@ from gwsproto.named_types import (
     UsableEnergyLayered
 )
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
+from heating_curve import LoadHistory, load_forecast_kwh, room_temp_f
 from scada_app_interface import ScadaAppInterface
 from weather_source import FORECAST_HOURS, ForecastPair
 
@@ -95,6 +96,7 @@ class DerivedGenerator(ShNodeActor):
         self.log(f"self.timezone: {self.timezone}")
         self.log(f"Params: {self.params}")
         self.weather_forecast: Optional[ForecastPair] = None
+        self.load_history = LoadHistory()
 
         self.strategy_handlers: dict[str, DerivedHandler] = {
             "identity": self.handle_identity,
@@ -1117,7 +1119,9 @@ class DerivedGenerator(ShNodeActor):
         """
         Computes  the required thermal energy (kWh) needed to
         cover upcoming on-peak periods, based on forecasted load and
-        maximum usable storage.
+        maximum usable storage. Only local control reads it, so it runs on
+        local control's heating forecast, the one whose load carries the
+        ops word's LoadOverestimationPercent.
 
         This method:
         - Requires forecasts to be present
@@ -1140,7 +1144,8 @@ class DerivedGenerator(ShNodeActor):
         if not buffer_fresh(self.data, self.layout):
             return None
 
-        if self.heating_forecast is None:
+        forecast = self.data.local_control_heating_forecast
+        if forecast is None:
             self.log("Not updating required energy until forecasts exist")
             return None
         if self.weather_forecast is None:
@@ -1149,17 +1154,17 @@ class DerivedGenerator(ShNodeActor):
                 "holds a heating forecast with no weather forecast behind it"
             )
 
-        forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in self.heating_forecast.Time]
+        forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time]
         morning_kWh = sum(
-            [kwh for t, kwh in zip(forecasts_times_tz, self.heating_forecast.AvgPowerKw)
+            [kwh for t, kwh in zip(forecasts_times_tz, forecast.AvgPowerKw)
              if 7<=t.hour<=11]
             )
         midday_kWh = sum(
-            [kwh for t, kwh in zip(forecasts_times_tz, self.heating_forecast.AvgPowerKw)
+            [kwh for t, kwh in zip(forecasts_times_tz, forecast.AvgPowerKw)
              if 12<=t.hour<=15]
             )
         afternoon_kWh = sum(
-            [kwh for t, kwh in zip(forecasts_times_tz, self.heating_forecast.AvgPowerKw)
+            [kwh for t, kwh in zip(forecasts_times_tz, forecast.AvgPowerKw)
              if 16<=t.hour<=19]
             )
         # Find the maximum storage
@@ -1173,14 +1178,14 @@ class DerivedGenerator(ShNodeActor):
         simulated_layers = [self.params.MaxEwtF + 10] * num_layers
         max_storage_kwh = 0
         while True:
-            if round(self.rwt_f(simulated_layers[0])) == round(simulated_layers[0]):
+            if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
                 simulated_layers = [sum(simulated_layers)/len(simulated_layers) for x in simulated_layers]
-                if round(self.rwt_f(simulated_layers[0])) == round(simulated_layers[0]):
+                if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
                     break
 
-            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0])) * 5/9
+            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast)) * 5/9
             max_storage_kwh += self.LITERS_PER_LAYER * self.WATER_KWH_PER_KG_K * delta_t_celcius
-            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0])]
+            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast)]
         if (((time_now.weekday()<4 or time_now.weekday()==6) and time_now.hour>=20) or (time_now.weekday()<5 and time_now.hour<=6)):
             self.log('Preparing for a morning onpeak + afternoon onpeak')
             weather = self.weather_forecast.next_hours(FORECAST_HOURS, now_s=time_now.timestamp())
@@ -1191,8 +1196,8 @@ class DerivedGenerator(ShNodeActor):
             ])
             midday_highest_rswt = max([
                 rswt for t, rswt in zip(
-                    [datetime.fromtimestamp(x, tz=self.timezone) for x in self.heating_forecast.Time], 
-                    self.heating_forecast.RswtF
+                    [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time], 
+                    forecast.RswtF
                 )
                 if 12<=t.hour<=15
             ])
@@ -1220,15 +1225,6 @@ class DerivedGenerator(ShNodeActor):
         d = dd_delta_t/dd_power * delivered_heat_power
         return d if d>0 else 0
         
-    def required_heating_power(self, oat: float, wind_speed_mph: float) -> float:
-        ws = wind_speed_mph
-        alpha = self.params.AlphaTimes10 / 10
-        beta = self.params.BetaTimes100 / 100
-        gamma = self.params.GammaEx6 / 1e6
-        r = alpha + beta*oat + gamma*ws*(65-oat)
-        r = r * (1 + self.ops.LoadOverestimationPercent/100)
-        return round(r,2) if r>0 else 0
-
     def required_swt(self, required_kw_thermal: float) -> float:
         a, b, c = self.rswt_quadratic_params
         c2 = c - required_kw_thermal
@@ -1257,32 +1253,32 @@ class DerivedGenerator(ShNodeActor):
                 f"The forecast on {self.weather_forecast.bundle.Name} has no "
                 f"{', '.join(q.value for q in missing)} series; the heating forecast runs on the seasonal template",
             )
-        weather = self.weather_forecast.next_hours(FORECAST_HOURS, self.services.clock.now())
-
-        forecasts = {}
-        forecasts['time'] = weather.time
-        forecasts['avg_power'] = [
-            self.required_heating_power(oat, ws) 
-            for oat, ws in zip(weather.oat_f, weather.wind_speed_mph)]
-        forecasts['required_swt'] = [self.required_swt(x) for x in forecasts['avg_power']]
-        forecasts['required_swt_delta_T'] = [round(self.delta_T(x),2) for x in forecasts['required_swt']]
-
-        # The 24-hour heating forecast goes to the LTN for record-keeping.
-        # The weather word carries no id, so the WeatherUid heating.forecast
-        # requires is fresh per forecast; the next heating.forecast version
-        # retires the field.
-        hf = HeatingForecast(
-            FromGNodeAlias=self.layout.scada_g_node_alias,
-            Time = forecasts['time'][:24],
-            AvgPowerKw = forecasts['avg_power'][:24],
-            RswtF = forecasts['required_swt'][:24],
-            RswtDeltaTF = forecasts['required_swt_delta_T'][:24],
-            WeatherUid=str(uuid.uuid4())
+        now_s = self.services.clock.now()
+        # The hour that last ended goes into the load history. The load
+        # forecast steps hour by hour from it, so it is run from the hour
+        # now under way; the heating forecast keeps the hours after it.
+        hour_end_s = int(now_s) // 3600 * 3600
+        self.update_load_history(hour_end_s)
+        weather = self.weather_forecast.next_hours(FORECAST_HOURS + 1, hour_end_s - 1)
+        load_kwh = load_forecast_kwh(
+            self.ops.HeatingCurve,
+            weather,
+            self.room_temp_f(),
+            self.load_history.dist_kwh,
+            self.load_history.oat_f,
         )
+        ahead = [i for i, t in enumerate(weather.time) if t > now_s][:FORECAST_HOURS]
+        times = [weather.time[i] for i in ahead]
+        load_kwh = [load_kwh[i] for i in ahead]
+        boost = 1 + self.ops.LoadOverestimationPercent / 100
 
-        # Ensure energy state is up-to-date before publishing forecast;
-        # downstream actors treat the forecast as a trigger, not as state.
+        # The house as forecast goes to the LTN for record-keeping; local
+        # control's copy carries the overestimation.
+        hf = self.heating_forecast_from(times, load_kwh)
         self.data.heating_forecast = hf
+        self.data.local_control_heating_forecast = self.heating_forecast_from(
+            times, [round(x * boost, 2) for x in load_kwh]
+        )
         self.data.first_forecast.set()
         self._send_to(self.ltn, hf)
 
@@ -1292,13 +1288,53 @@ class DerivedGenerator(ShNodeActor):
             self.compute_required_energy_wh()
             self.first_required_energy_update_done = True
 
-        forecast_start = datetime.fromtimestamp(weather.time[0], tz=self.timezone)
+        forecast_start = datetime.fromtimestamp(times[0], tz=self.timezone)
         self.log(
             f"Got a {self.weather_forecast.fidelity_label()} forecast starting "
             f"{forecast_start.strftime('%Y-%m-%d %H:%M:%S')}"
         )
 
-    def rwt_f(self, swt_f: float) -> float:
+    def heating_forecast_from(self, times: list[int], load_kwh: list[float]) -> HeatingForecast:
+        """The 24-hour heating forecast for a load forecast: the required
+        supply temperature and its delta-T for each hour's load. The weather
+        word carries no id, so the WeatherUid heating.forecast requires is
+        fresh per forecast; the next heating.forecast version retires the
+        field."""
+        required_swt = [self.required_swt(x) for x in load_kwh]
+        return HeatingForecast(
+            FromGNodeAlias=self.layout.scada_g_node_alias,
+            Time=times[:24],
+            AvgPowerKw=load_kwh[:24],
+            RswtF=required_swt[:24],
+            RswtDeltaTF=[round(self.delta_T(x), 2) for x in required_swt][:24],
+            WeatherUid=str(uuid.uuid4()),
+        )
+
+    def update_load_history(self, hour_end_s: int) -> None:
+        """The last four hours of distribution energy and outdoor temperature."""
+        self.load_history.update(
+            hour_end_s,
+            self.data.latest_value(HCN.last_hour_dist_energy),
+            self.weather_forecast,
+        )
+        self.log(f"Dist energy, last 4 hours (hour, kWh): {self.load_history.dist_kwh}")
+        self.log(f"OAT, last 4 hours (hour, °F): {self.load_history.oat_f}")
+
+    def room_temp_f(self) -> float:
+        """The average of the zones' temperatures, read on each zone's
+        primary circuit, or the heating curve's DdRoomTempF."""
+        circuits = {c.CircuitPosition: c for c in self.layout.hydronic.ZoneCallCircuits}
+        zone_temps_f: list[float] = []
+        for zone in self.layout.hydronic.Zones:
+            channel = circuits[zone.PrimaryCircuitPosition].TempChannelName
+            temperature = None if channel is None else self.channel_temperature(channel)
+            if temperature is not None:
+                zone_temps_f.append(round(temperature.f, 1))
+        t_room_f, note = room_temp_f(zone_temps_f, float(self.ops.HeatingCurve.DdRoomTempF))
+        self.log(note)
+        return t_room_f
+
+    def rwt_f(self, swt_f: float, forecast: HeatingForecast | None = None) -> float:
         """
         Returns the forecast-constrained return water temperature for a given
         source (leaving) water temperature.
@@ -1315,7 +1351,8 @@ class DerivedGenerator(ShNodeActor):
         NOTE:
         This is not "the return water temperature at required SWT".
         It is a load- and forecast-limited effective return temperature.
-        Requires self.heating_forecast
+        Reads `forecast`, by default the house as forecast
+        (data.heating_forecast); required energy passes local control's.
 
         Hardcoded tariff assumption: which forecast hours count is asked of
         the ops word's Tariff.OnPeakWindows, but "the morning window is still
@@ -1325,17 +1362,18 @@ class DerivedGenerator(ShNodeActor):
         on-peak hour in the forecast counts, the windows' clock hours count
         on any day.
         """
-        if self.heating_forecast is None:
+        forecast = self.data.heating_forecast if forecast is None else forecast
+        if forecast is None:
             raise RuntimeError(
                 "rwt_f called before heating_forecast is available"
             )
-        forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in self.heating_forecast.Time]
+        forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time]
         timenow = datetime.now(self.timezone)
         afternoon_only = 12 <= timenow.hour <= 19
 
         def counted_rswt(in_window: Callable[[datetime], bool]) -> list[float]:
             return [
-                rswt for t, rswt in zip(forecasts_times_tz, self.heating_forecast.RswtF)
+                rswt for t, rswt in zip(forecasts_times_tz, forecast.RswtF)
                 if in_window(t) and (t.hour >= 16 or not afternoon_only)
             ]
 

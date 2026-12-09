@@ -19,7 +19,7 @@ from gwsproto.enums import (
     LocalControlTopState,
 )
 from gwsproto.named_types import (ActuatorsReady,
-            GoDormant,  Ha1Params,
+            GoDormant,  Ha1Params, HeatingForecast,
             SingleMachineState, WakeUp)
 from gwsproto.names.house0.node_names import House0NodeNames
 
@@ -140,6 +140,13 @@ class LocalControlTouBase(House0Hydronic):
     @property
     def params(self) -> Ha1Params:
         return self.data.ha1_params
+
+    @property
+    def heating_forecast(self) -> HeatingForecast | None:
+        """Local control's heating forecast: the load raised by the ops
+        word's LoadOverestimationPercent. The leaf ally and the cold watch
+        read the house as forecast instead."""
+        return self.data.local_control_heating_forecast
 
     def trigger_top_event(self, cause: LocalControlTopEvent) -> None:
         """
