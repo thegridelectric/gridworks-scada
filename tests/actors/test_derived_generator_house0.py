@@ -135,7 +135,6 @@ def hot_tanks(actor: DerivedGenerator) -> None:
 def test_main_loop_pass_survives_the_first_forecast(app: ScadaApp) -> None:
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
-    data = actor.data
     hold_forecast(actor, a_day_of_forecast(actor))
     actor.weather_forecast = a_weather_forecast(actor)
     hot_tanks(actor)
@@ -542,6 +541,59 @@ async def test_only_local_control_reads_the_overestimated_load(sim_weather_app: 
     assert ally._impl.heating_forecast is house
     assert watch.heating_forecast is house
     assert [p for p in sent if isinstance(p, HeatingForecast)] == [house]
+
+
+def test_the_room_temperature_is_read_on_each_zones_primary_circuit(sim_weather_app: ScadaApp) -> None:
+    """Before any zone reads, the heating curve's DdRoomTempF; once a zone's
+    primary-circuit sensor has a value, the average of the zones."""
+    app = sim_weather_app
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    assert actor.room_temp_f() == float(actor.ops.HeatingCurve.DdRoomTempF)
+
+    circuits = {c.CircuitPosition: c for c in actor.layout.hydronic.ZoneCallCircuits}
+    channels = [circuits[z.PrimaryCircuitPosition].TempChannelName for z in actor.layout.hydronic.Zones]
+    assert channels and all(ch is not None for ch in channels)
+    now_ms = int(time.time() * 1000)
+    for ch in channels:
+        raw = actor.layout.channel_registry.temperature_from_f(ch, 68.4).raw
+        app.scada.process_single_reading(
+            app.scada.node, SingleReading(ChannelName=ch, Value=raw, ScadaReadTimeUnixMs=now_ms)
+        )
+    assert actor.room_temp_f() == 68.4
+
+
+@pytest.mark.asyncio
+async def test_the_forecast_starts_at_the_next_hour_and_records_the_hour_that_ended(
+    sim_weather_app: ScadaApp,
+) -> None:
+    """get_forecasts files the rolling-hour distribution energy under the
+    hour that just ended, and the heating forecast it publishes runs from the
+    next whole hour for FORECAST_HOURS hours."""
+    app = sim_weather_app
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    actor.first_required_energy_update_done = True
+    actor._send_to = lambda dst, payload, src=None: None
+    now_ms = int(time.time() * 1000)
+    app.scada.process_single_reading(
+        actor.node,
+        SingleReading(ChannelName=HCN.last_hour_dist_energy, Value=2500, ScadaReadTimeUnixMs=now_ms),
+    )
+    before_s = time.time()
+    async with aiohttp.ClientSession() as session:
+        await actor.get_forecasts(session)
+    hour_end_s = int(before_s) // 3600 * 3600
+
+    assert actor.load_history.dist_kwh == [(hour_end_s - 3600, 2.5)]
+    [(oat_hour_s, oat_f)] = actor.load_history.oat_f
+    assert oat_hour_s == hour_end_s - 3600 and oat_f == 30.0
+    house = actor.data.heating_forecast
+    assert house is not None
+    assert house.Time[0] == hour_end_s + 3600
+    assert len(house.Time) == 24 and house.Time == sorted(house.Time)
+    assert all(b - a == 3600 for a, b in zip(house.Time, house.Time[1:]))
+
 
 
 def test_circulator_running_emits_on_change_and_on_the_period(

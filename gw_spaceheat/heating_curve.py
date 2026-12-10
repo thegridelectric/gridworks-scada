@@ -152,7 +152,12 @@ class LoadHistory:
         """Record the hour that ends at `hour_end_s`: its distribution energy
         from the rolling-hour reading `dist_wh` (None when there is none),
         and its outdoor temperature from the forecast slice nearest the hour.
-        Without a forecast the temperature history is left as it is."""
+        Without a forecast the temperature history is left as it is.
+
+        The scada and the LTN each keep their own history: the scada records
+        the hour at its end from the live channel, the LTN some minutes before
+        the slot from its copy of the channel, so the two load forecasts, and
+        the RSWTs on them, can differ by a little."""
         hour_start_s = hour_end_s - HOUR_S
         self.dist_kwh = self._recorded(self.dist_kwh, hour_end_s, hour_start_s, None if dist_wh is None else dist_wh / 1000)
         if forecast is None:
