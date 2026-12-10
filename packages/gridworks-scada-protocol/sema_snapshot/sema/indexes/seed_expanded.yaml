@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-03T19:12:05Z'
+  generated_at: '2026-12-10T16:29:44Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
@@ -76,7 +76,6 @@ initial_targets:
 - gw1.unit.quantity.projection:001
 - gw1.zone.call.circuit:000
 - gw1.zone.thermostat:000
-- ha1.params:007
 - heating.curve:000
 - heating.forecast:000
 - hp.control.box.device.type.gt:000
@@ -800,9 +799,6 @@ worklist:
     gw1.zone.thermostat:
       '000':
         path: definitions/types/gw1.zone.thermostat/000.yaml
-    ha1.params:
-      '007':
-        path: definitions/types/ha1.params/007.yaml
     heating.curve:
       '000':
         path: definitions/types/heating.curve/000.yaml

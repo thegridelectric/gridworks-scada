@@ -210,8 +210,8 @@ class AllTanksTouLocalControl(LocalControlTouBase):
                                     self.log("Could not find HP turn on time")
                                     self.alert("Could not find HP turn on time", "")
                                     self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageNotReady)
-                                elif time.time() - self.time_hp_turned_on < self.params.HpTurnOnMinutes*60:
-                                    self.log(f"HP warmup: {round((time.time() - self.time_hp_turned_on)/60, 1)} min since HP turned on, waiting {self.params.HpTurnOnMinutes} min before charging store")
+                                elif time.time() - self.time_hp_turned_on < self.ops.HpTurnOnMinutes*60:
+                                    self.log(f"HP warmup: {round((time.time() - self.time_hp_turned_on)/60, 1)} min since HP turned on, waiting {self.ops.HpTurnOnMinutes} min before charging store")
                                 elif self.hp_in_defrost():
                                     if self.defrost_detected_since is None:
                                         self.defrost_detected_since = int(time.time())
@@ -313,9 +313,9 @@ class AllTanksTouLocalControl(LocalControlTouBase):
             else:
                 self.log("No EWT temperature channel found, not checking if storage is ready")
                 return False
-            if self.data.latest_temperatures_f[check_temp_channel] > self.params.MaxEwtF:
-                self.log(f"{check_temp_channel}: {self.data.latest_temperatures_f[check_temp_channel]}. MaxEWT: {self.params.MaxEwtF} F")
-                self.log(f"The storage is not ready, but the bottom is above the maximum EWT ({self.params.MaxEwtF} F).")
+            if self.data.latest_temperatures_f[check_temp_channel] > self.ops.HeatingCurve.MaxEwtF:
+                self.log(f"{check_temp_channel}: {self.data.latest_temperatures_f[check_temp_channel]}. MaxEWT: {self.ops.HeatingCurve.MaxEwtF} F")
+                self.log(f"The storage is not ready, but the bottom is above the maximum EWT ({self.ops.HeatingCurve.MaxEwtF} F).")
                 self.log("The storage will therefore be considered ready, as we cannot charge it further.")
                 self.full_storage_energy = self.usable_kwh
                 self.storage_declared_ready = True

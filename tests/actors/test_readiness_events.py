@@ -116,6 +116,7 @@ def test_the_energy_passes_wait_for_a_fresh_buffer() -> None:
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
     actor.data.heating_forecast = a_day_of_forecast(actor)
+    actor.data.local_control_heating_forecast = a_day_of_forecast(actor)
     actor.weather_forecast = a_weather_forecast(actor)
     for tank in actor.layout.store_tanks.values():
         for ch in (tank.depth1, tank.depth2, tank.depth3):

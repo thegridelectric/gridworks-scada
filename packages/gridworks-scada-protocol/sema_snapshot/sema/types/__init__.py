@@ -57,7 +57,6 @@ from sema_snapshot.sema.types.gw0_required_energy_layered import (
     Gw0RequiredEnergyLayered,
 )
 from sema_snapshot.sema.types.gw0_usable_energy_layered import Gw0UsableEnergyLayered
-from sema_snapshot.sema.types.ha1_params import Ha1Params
 from sema_snapshot.sema.types.heating_curve import HeatingCurve
 from sema_snapshot.sema.types.heating_forecast import HeatingForecast
 from sema_snapshot.sema.types.house0_family_params import House0FamilyParams
@@ -250,7 +249,6 @@ __all__ = [
     "GregorianHoliday",
     "Gw0RequiredEnergyLayered",
     "Gw0UsableEnergyLayered",
-    "Ha1Params",
     "HeatingCurve",
     "HeatingForecast",
     "House0FamilyParams",

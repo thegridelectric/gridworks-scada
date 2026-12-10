@@ -409,11 +409,6 @@ types:
     versioning_strategy: literal
     versions:
       '000': definitions/types/gw1.zone.thermostat/000.yaml
-  ha1.params:
-    latest_version: '007'
-    versioning_strategy: literal
-    versions:
-      '007': definitions/types/ha1.params/007.yaml
   heating.curve:
     latest_version: '000'
     versioning_strategy: literal

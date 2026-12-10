@@ -15,7 +15,7 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from actors import derived_generator
+from actors import LeafAlly, derived_generator
 from actors.derived_generator import DerivedGenerator
 from actors.hydronic.cold import ColdWatch
 from actors.hydronic.shared import dispatch_channels
@@ -111,6 +111,14 @@ def a_day_of_forecast(actor: DerivedGenerator, now_s: float | None = None) -> He
     )
 
 
+def hold_forecast(actor: DerivedGenerator, forecast: HeatingForecast) -> None:
+    """`forecast` as both heating forecasts the generator holds: the house
+    as forecast and local control's, for tests the overestimation does not
+    concern."""
+    actor.data.heating_forecast = forecast
+    actor.data.local_control_heating_forecast = forecast
+
+
 def hot_tanks(actor: DerivedGenerator) -> None:
     """Every store and buffer layer at 150 F, the buffer read just now."""
     data = actor.data
@@ -127,8 +135,7 @@ def hot_tanks(actor: DerivedGenerator) -> None:
 def test_main_loop_pass_survives_the_first_forecast(app: ScadaApp) -> None:
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
-    data = actor.data
-    data.heating_forecast = a_day_of_forecast(actor)
+    hold_forecast(actor, a_day_of_forecast(actor))
     actor.weather_forecast = a_weather_forecast(actor)
     hot_tanks(actor)
 
@@ -148,7 +155,7 @@ def test_usable_energy_does_not_depend_on_the_dispatch_hold(app: ScadaApp) -> No
     fact about the plant and the hold is a fact about dispatch."""
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
-    actor.data.heating_forecast = a_day_of_forecast(actor)
+    hold_forecast(actor, a_day_of_forecast(actor))
     actor.weather_forecast = a_weather_forecast(actor)
     hot_tanks(actor)
     actor.data.ops = actor.ops.model_copy(
@@ -211,7 +218,7 @@ def test_a_dormant_house_with_no_ally_loop_follows_a_cooling_store(app: ScadaApp
     local._impl.top_state = LocalControlTopState.Dormant
     assert local.top_state == LocalControlTopState.Dormant
 
-    actor.data.heating_forecast = a_day_of_forecast(actor).model_copy(update={"RswtF": [127.0] * 48})
+    hold_forecast(actor, a_day_of_forecast(actor).model_copy(update={"RswtF": [127.0] * 48}))
     actor.weather_forecast = a_weather_forecast(actor)
 
     read_plant(scada, actor, 150.0)
@@ -226,6 +233,33 @@ def test_a_dormant_house_with_no_ally_loop_follows_a_cooling_store(app: ScadaApp
     assert watch.stores_empty() is True
 
 
+def test_the_cold_watch_reads_usable_energy_without_the_overestimation(app: ScadaApp) -> None:
+    """The usable-energy channel runs on local control's forecast, the one
+    with LoadOverestimationPercent; the cold watch reads the house as
+    forecast. A 130 F store against local control's 145 F required supply
+    extracts nothing, more than 10 F under; against the house's 120 F it
+    still holds energy, so the cold watch does not call it empty."""
+    scada = app.scada
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    watch = app.get_communicator_as_type(CoreNodeNames.cold_watch, ColdWatch)
+    assert actor is not None and watch is not None
+    assert watch.usable_kwh == 0, "nothing before the channel's first value"
+
+    day = a_day_of_forecast(actor)
+    actor.data.heating_forecast = day.model_copy(update={"RswtF": [120.0] * 48})
+    actor.data.local_control_heating_forecast = day.model_copy(update={"RswtF": [145.0] * 48})
+    actor.weather_forecast = a_weather_forecast(actor)
+
+    read_plant(scada, actor, 130.0)
+    assert published_usable_wh(actor, scada) == 0
+    assert actor.data.unboosted_usable_energy_wh is not None and actor.data.unboosted_usable_energy_wh > 0
+    assert watch.usable_kwh == actor.data.unboosted_usable_energy_wh / 1000
+    assert watch.is_storage_empty() is False
+
+    actor.data.flush_channel_from_latest(HCN.usable_energy)
+    assert watch.usable_kwh == 0, "a flatlined channel takes the house's value with it"
+
+
 def test_buffer_only_usable_energy_is_one_tank_of_water(
     app: ScadaApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -238,7 +272,7 @@ def test_buffer_only_usable_energy_is_one_tank_of_water(
     (tank,) = actor.layout.store_tanks.values()
     monkeypatch.setattr(actor.layout, "store_tanks", {1: tank, 2: tank})
     assert len(actor.layout.store_tanks) == 2
-    actor.data.heating_forecast = a_day_of_forecast(actor)
+    hold_forecast(actor, a_day_of_forecast(actor))
     actor.weather_forecast = a_weather_forecast(actor)
     hot_tanks(actor)
 
@@ -351,7 +385,7 @@ def versant_clock_rule_kwh(actor: DerivedGenerator, now: datetime.datetime) -> f
     prepared for from 20:00 the evening before a weekday and from 12:00
     for the afternoon. The oracle the tariff-reading pass is held to on
     the fixture tariff."""
-    forecast = actor.data.heating_forecast
+    forecast = actor.data.local_control_heating_forecast
     weather = actor.weather_forecast.next_hours(48, now_s=now.timestamp())
     times = [datetime.datetime.fromtimestamp(x, tz=actor.timezone) for x in forecast.Time]
     weather_times = [datetime.datetime.fromtimestamp(x, tz=actor.timezone) for x in weather.time]
@@ -363,13 +397,13 @@ def versant_clock_rule_kwh(actor: DerivedGenerator, now: datetime.datetime) -> f
     midday = sum(bucket(12, 15, forecast.AvgPowerKw, times))
     afternoon = sum(bucket(16, 19, forecast.AvgPowerKw, times))
     weekday, hour = now.weekday(), now.hour
-    p = actor.params
+    ops = actor.ops
     if ((weekday < 4 or weekday == 6) and hour >= 20) or (weekday < 5 and hour <= 6):
         midday_oat = min(bucket(12, 15, weather.oat_f, weather_times))
         midday_highest_rswt = max(bucket(12, 15, forecast.RswtF, times))
-        midday_lwt = min(midday_highest_rswt * 1.3, p.MaxEwtF)
-        midday_cop = p.CopIntercept + p.CopLwtMinusOatCoeff * max(0, midday_lwt - midday_oat)
-        afternoon_missing = afternoon - (0.8 * 4 * p.HpMaxKwEl * midday_cop - midday)
+        midday_lwt = min(midday_highest_rswt * 1.3, ops.HeatingCurve.MaxEwtF)
+        midday_cop = ops.CopCurve.Intercept + ops.CopCurve.LwtMinusOatCoeff * max(0, midday_lwt - midday_oat)
+        afternoon_missing = afternoon - (0.8 * 4 * ops.HpMaxKwEl * midday_cop - midday)
         return morning + max(0, afternoon_missing)
     if weekday < 5 and 12 <= hour < 16:
         return afternoon
@@ -389,10 +423,10 @@ def test_required_energy_reads_the_fixture_tariff_as_the_clock_rule_states_it(
     assert actor is not None
     hot_tanks(actor)
     if hp_max_kw_el is not None:
-        monkeypatch.setattr(actor.data, "ha1_params", actor.params.model_copy(update={"HpMaxKwEl": hp_max_kw_el}))
+        monkeypatch.setattr(actor.data, "ops", actor.ops.model_copy(update={"HpMaxKwEl": hp_max_kw_el}))
     for hour in range(24):
         now = pin_clock(monkeypatch, actor, hour, day)
-        actor.data.heating_forecast = a_day_of_distinct_loads(actor, now.timestamp())
+        hold_forecast(actor, a_day_of_distinct_loads(actor, now.timestamp()))
         actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
         required_wh = actor.compute_required_energy_wh()
         expected_wh = versant_clock_rule_kwh(actor, now) * 1000
@@ -427,9 +461,9 @@ def test_required_energy_on_a_one_window_tariff_is_that_window_alone(
     hot_tanks(actor)
     afternoon_only_tariff(actor, monkeypatch)
     now = pin_clock(monkeypatch, actor, hour)
-    actor.data.heating_forecast = a_day_of_distinct_loads(actor, now.timestamp())
+    hold_forecast(actor, a_day_of_distinct_loads(actor, now.timestamp()))
     actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
-    forecast = actor.data.heating_forecast
+    forecast = actor.data.local_control_heating_forecast
     window_kwh = sum(
         kw for t, kw in zip(forecast.Time, forecast.AvgPowerKw)
         if 16 <= datetime.datetime.fromtimestamp(t, tz=actor.timezone).hour <= 19
@@ -452,7 +486,7 @@ def test_required_energy_before_a_weekday_holiday_is_zero(
     hot_tanks(actor)
     now = pin_clock(monkeypatch, actor, hour, day)
     assert now.weekday() in (2, 3)
-    actor.data.heating_forecast = a_day_of_distinct_loads(actor, now.timestamp())
+    hold_forecast(actor, a_day_of_distinct_loads(actor, now.timestamp()))
     actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
     assert actor.compute_required_energy_wh() == 0
 
@@ -468,7 +502,7 @@ def test_required_energy_without_a_weather_forecast_says_so(
     assert actor is not None
     hot_tanks(actor)
     now = pin_clock(monkeypatch, actor, hour)
-    actor.data.heating_forecast = a_day_of_forecast(actor, now.timestamp())
+    actor.data.local_control_heating_forecast = a_day_of_forecast(actor, now.timestamp())
     actor.weather_forecast = None
     with pytest.raises(RuntimeError, match="weather forecast"):
         actor.compute_required_energy_wh()
@@ -587,6 +621,89 @@ async def test_a_forecast_filled_for_want_of_a_wind_series_raises_a_warning_glit
     assert "WindSpeed" in details and weather.bundle.Name in details
     assert actor.data.heating_forecast is not None
     assert actor.weather_forecast is fill
+
+
+@pytest.mark.asyncio
+async def test_only_local_control_reads_the_overestimated_load(sim_weather_app: ScadaApp) -> None:
+    """One load forecast, two heating forecasts: local control's carries
+    the ops word's LoadOverestimationPercent; the leaf ally, the cold watch
+    and the LTN's copy are the house as forecast."""
+    app = sim_weather_app
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    local = app.get_communicator_as_type(CoreNodeNames.local_control, LocalControl)
+    ally = app.get_communicator_as_type(CoreNodeNames.leaf_ally, LeafAlly)
+    watch = app.get_communicator_as_type(CoreNodeNames.cold_watch, ColdWatch)
+    assert actor is not None and local is not None and ally is not None and watch is not None
+    actor.data.ops = actor.ops.model_copy(update={"LoadOverestimationPercent": 20})
+    actor.first_required_energy_update_done = True
+    sent: list = []
+    actor._send_to = lambda dst, payload, src=None: sent.append(payload)
+    async with aiohttp.ClientSession() as session:
+        await actor.get_forecasts(session)
+
+    house = actor.data.heating_forecast
+    boosted = actor.data.local_control_heating_forecast
+    assert house is not None and boosted is not None
+    assert house.Time == boosted.Time
+    assert any(load > 0 for load in house.AvgPowerKw)
+    assert boosted.AvgPowerKw == [round(load * 1.2, 2) for load in house.AvgPowerKw]
+    assert local._impl.heating_forecast is boosted
+    assert ally._impl.heating_forecast is house
+    assert watch.heating_forecast is house
+    assert [p for p in sent if isinstance(p, HeatingForecast)] == [house]
+
+
+def test_the_room_temperature_is_read_on_each_zones_primary_circuit(sim_weather_app: ScadaApp) -> None:
+    """Before any zone reads, the heating curve's DdRoomTempF; once a zone's
+    primary-circuit sensor has a value, the average of the zones."""
+    app = sim_weather_app
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    assert actor.room_temp_f() == float(actor.ops.HeatingCurve.DdRoomTempF)
+
+    circuits = {c.CircuitPosition: c for c in actor.layout.hydronic.ZoneCallCircuits}
+    channels = [circuits[z.PrimaryCircuitPosition].TempChannelName for z in actor.layout.hydronic.Zones]
+    assert channels and all(ch is not None for ch in channels)
+    now_ms = int(time.time() * 1000)
+    for ch in channels:
+        raw = actor.layout.channel_registry.temperature_from_f(ch, 68.4).raw
+        app.scada.process_single_reading(
+            app.scada.node, SingleReading(ChannelName=ch, Value=raw, ScadaReadTimeUnixMs=now_ms)
+        )
+    assert actor.room_temp_f() == 68.4
+
+
+@pytest.mark.asyncio
+async def test_the_forecast_starts_at_the_next_hour_and_records_the_hour_that_ended(
+    sim_weather_app: ScadaApp,
+) -> None:
+    """get_forecasts files the rolling-hour distribution energy under the
+    hour that just ended, and the heating forecast it publishes runs from the
+    next whole hour for FORECAST_HOURS hours."""
+    app = sim_weather_app
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    actor.first_required_energy_update_done = True
+    actor._send_to = lambda dst, payload, src=None: None
+    now_ms = int(time.time() * 1000)
+    app.scada.process_single_reading(
+        actor.node,
+        SingleReading(ChannelName=HCN.last_hour_dist_energy, Value=2500, ScadaReadTimeUnixMs=now_ms),
+    )
+    before_s = time.time()
+    async with aiohttp.ClientSession() as session:
+        await actor.get_forecasts(session)
+    hour_end_s = int(before_s) // 3600 * 3600
+
+    assert actor.load_history.dist_kwh == [(hour_end_s - 3600, 2.5)]
+    [(oat_hour_s, oat_f)] = actor.load_history.oat_f
+    assert oat_hour_s == hour_end_s - 3600 and oat_f == 30.0
+    house = actor.data.heating_forecast
+    assert house is not None
+    assert house.Time[0] == hour_end_s + 3600
+    assert len(house.Time) == 24 and house.Time == sorted(house.Time)
+    assert all(b - a == 3600 for a, b in zip(house.Time, house.Time[1:]))
+
 
 
 def test_circulator_running_emits_on_change_and_on_the_period(

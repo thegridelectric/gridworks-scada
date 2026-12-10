@@ -30,8 +30,8 @@ vendor_dir: sema_snapshot/sema
 # `staging.allow` names every staging word the closure reaches. A word
 # leaves the list when it is published; the snapshot's `check_staging.py`
 # (run by ci.sh) fails on a staging word the list does not name. On this
-# branch flo.params 005, ha1.params 007 and cop.curve 001 are staging too;
-# flo.params and ha1.params leave the list when those versions are promoted.
+# branch flo.params 005 and cop.curve 001 are staging too; flo.params leaves
+# the list when that version is promoted.
 staging:
   allow:
     - ads.channel.config
@@ -288,8 +288,6 @@ initial_targets:
       versions: ["000"]
     gw1.zone.thermostat:
       versions: ["000"]
-    ha1.params:
-      versions: ["007"]
     heating.curve:
       versions: ["000"]
     heating.forecast:

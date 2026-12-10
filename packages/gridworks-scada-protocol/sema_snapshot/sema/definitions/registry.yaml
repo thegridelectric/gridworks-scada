@@ -1,6 +1,6 @@
 metadata:
   registry_version: "1.0"
-  last_updated: "2026-12-03T19:05:00Z"
+  last_updated: "2026-12-09T22:00:00Z"
   maintainer: "gridworks-energy"
 
 formats:
@@ -2822,36 +2822,20 @@ types:
             - "thermostat.kind:000"
             - "uuid4.str"
 
-  ha1.params:
-    latest_version: "007"
-    owner: gridworks-energy
-    versioning_strategy: "literal"
-    description: "Parameter set used by Spaceheat SCADA and LTN runtime logic for the HA1 heating model."
-
-    versions:
-      "007":
-        schema_url: "https://schemas.electricity.works/types/ha1.params/007"
-        created: "2026-11-24T15:40:00Z"
-        status: "published"
-        summary: "- COP model is lift-based: CopLwtCoeff -> CopLwtMinusOatCoeff; CopOatCoeff, CopMin, CopMinOatF dropped"
-        direct_dependencies:
-          structural: []
-
   heating.curve:
     latest_version: "000"
     owner: gridworks-energy
     versioning_strategy: "literal"
-    description: "A house's thermal / required-source-water-temperature model: the baseline heat-load coefficients and the regression load-forecast coefficients (scaled integers), the intermediate and design-day anchor points, the hydronic mass flow and the max entering water temperature."
+    description: "A house's thermal / required-source-water-temperature model: the baseline heat-load coefficients and the regression load-forecast coefficients (scaled integers), the fallback indoor temperature, the max entering water temperature, and the constant-heat-call delta-T regression and mass flow."
 
     versions:
       "000":
         schema_url: "https://schemas.electricity.works/types/heating.curve/000"
         created: "2026-11-14T16:55:00Z"
         status: "staging"
-        summary: "Initial version: the baseline heat-load model (BaselineAlphaTimes10, BaselineBetaTimes100, BaselineGammaEx6), the regression load-forecast model (AlphaEx6, BetaEx6, GammaEx6, DeltaEx6, EpsilonEx6, ZetaEx6, EtaEx6, RhoTimes100), the intermediate and design-day anchor points (IntermediatePowerKw, IntermediateRswtF, DdPowerKw, DdRswtF, DdRoomTempF, DdDeltaTF), MaxEwtF and MassFlowKgH for the constant-flow radiator model — the house thermal model migrated out of scada deployment config into operational params. Axiom 1: DdRswtF >= IntermediateRswtF. Axiom 2: DdPowerKw >= IntermediatePowerKw."
+        summary: "Initial version: the baseline heat-load model (BaselineAlphaTimes10, BaselineBetaTimes100, BaselineGammaEx6), the regression load-forecast model (AlphaEx6, BetaEx6, GammaEx6, DeltaEx6, EpsilonEx6, ZetaEx6, EtaEx6, RhoTimes100), the fallback indoor temperature DdRoomTempF, MaxEwtF, and the constant-heat-call model of required source water temperature (ChcDeltaTInterceptF, ChcDeltaTSwtCoeff, ChcMassFlowKgH): delta-T = max(0, ChcDeltaTInterceptF + ChcDeltaTSwtCoeff * SWT) — the house thermal model migrated out of scada deployment config into operational params. Axiom 1: ChcDeltaTSwtCoeff > 0."
         direct_dependencies:
           structural:
-            - "positive.float"
             - "positive.int"
 
   heating.forecast:

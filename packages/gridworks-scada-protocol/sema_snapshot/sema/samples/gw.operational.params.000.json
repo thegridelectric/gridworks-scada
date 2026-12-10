@@ -60,14 +60,11 @@
     "ZetaEx6": 293782,
     "EtaEx6": 535515,
     "RhoTimes100": 131,
-    "IntermediatePowerKw": 1.5,
-    "IntermediateRswtF": 100,
-    "DdPowerKw": 5.5,
-    "DdRswtF": 150,
     "DdRoomTempF": 65,
-    "DdDeltaTF": 20,
     "MaxEwtF": 170,
-    "MassFlowKgH": 426
+    "ChcDeltaTInterceptF": -24.56,
+    "ChcDeltaTSwtCoeff": 0.305,
+    "ChcMassFlowKgH": 511
   },
   "HpTurnOnMinutes": 12,
   "HpMaxKwEl": 9.66,

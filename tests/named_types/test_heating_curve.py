@@ -17,14 +17,11 @@ def curve() -> dict:
         "ZetaEx6": 293782,
         "EtaEx6": 535515,
         "RhoTimes100": 131,
-        "IntermediatePowerKw": 1.5,
-        "IntermediateRswtF": 100,
-        "DdPowerKw": 5.5,
-        "DdRswtF": 150,
         "DdRoomTempF": 65,
-        "DdDeltaTF": 20,
         "MaxEwtF": 170,
-        "MassFlowKgH": 426,
+        "ChcDeltaTInterceptF": -24.56,
+        "ChcDeltaTSwtCoeff": 0.305,
+        "ChcMassFlowKgH": 511,
         "TypeName": "heating.curve",
         "Version": "000",
     }
@@ -39,13 +36,10 @@ def test_heating_curve_rho_is_positive() -> None:
     assert_refused(HeatingCurve, {**curve(), "RhoTimes100": 0}, match="RhoTimes100")
 
 
-def test_heating_curve_axiom_1_design_day_rswt_below_intermediate() -> None:
-    assert_refused(
-        HeatingCurve, {**curve(), "DdRswtF": 99, "IntermediateRswtF": 100}, match="Axiom 1"
-    )
+def test_heating_curve_mass_flow_is_positive() -> None:
+    assert_refused(HeatingCurve, {**curve(), "ChcMassFlowKgH": 0}, match="ChcMassFlowKgH")
 
 
-def test_heating_curve_axiom_2_design_day_power_below_intermediate() -> None:
-    assert_refused(
-        HeatingCurve, {**curve(), "DdPowerKw": 1.4, "IntermediatePowerKw": 1.5}, match="Axiom 2"
-    )
+def test_heating_curve_axiom_1_delta_t_must_rise_with_swt() -> None:
+    assert_refused(HeatingCurve, {**curve(), "ChcDeltaTSwtCoeff": 0.0}, match="Axiom 1")
+    assert_refused(HeatingCurve, {**curve(), "ChcDeltaTSwtCoeff": -0.1}, match="Axiom 1")
