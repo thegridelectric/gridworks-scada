@@ -273,7 +273,7 @@ class HydronicNode(CommandNode):
         else:
             min_buffer_temp_f = round(max_rswt, 1)
 
-        min_buffer_temp_f = min(min_buffer_temp_f, self.data.ha1_params.MaxEwtF-10)
+        min_buffer_temp_f = min(min_buffer_temp_f, self.ops.HeatingCurve.MaxEwtF-10)
         buffer_temp_f = self.data.latest_temperatures_f[buffer_empty_ch]
 
         if buffer_temp_f < min_buffer_temp_f:

@@ -10,12 +10,12 @@ from gwsproto.enums import SeasonalStorageMode, WeatherForecastFidelity
 from gwsproto.named_types import (
     FloParams,
     FloPreviousRun,
-    HeatingCurve,
     OperationalParams,
     PriceForecast,
     WaterStore,
 )
 from actors.ltn.market import MARKET_SLOT_S
+from heating_curve import HistoryEntry, load_forecast_kwh, rswt_f
 from weather_source import FORECAST_HOURS, ForecastPair, HourlyForecast
 
 MODULE_LOGGER = logging.getLogger(__name__)
@@ -27,18 +27,6 @@ STEP_MINUTES = 60
 # product word retires these two constants.
 PRICE_MAX_USD_MWH = 2000.0
 PRICE_MIN_USD_MWH = -100.0
-
-WATER_KWH_PER_KG_K = 4.184 / 3600
-RSWT_RADIATOR_EXPONENT = 1.3
-
-
-def celsius_to_fahrenheit(celsius: float) -> float:
-    return celsius * (9.0 / 5.0) + 32.0
-
-
-def fahrenheit_to_celsius(fahrenheit: float) -> float:
-    return (fahrenheit - 32.0) * (5.0 / 9.0)
-
 
 class SeasonalFillForecast(ValueError):
     """The forecast pair is a seasonal fill, so the LTN runs no FLO on it."""
@@ -135,70 +123,6 @@ def live_forecast(forecast: ForecastPair) -> ForecastPair:
     return forecast
 
 
-def baseline_load_kwh(curve: HeatingCurve, weather: HourlyForecast) -> list[float]:
-    alpha = curve.BaselineAlphaTimes10 / 10
-    beta = curve.BaselineBetaTimes100 / 100
-    gamma = curve.BaselineGammaEx6 / 1e6
-    return [
-        max(0.0, alpha + beta*oat + gamma*ws*(65-oat))
-        for oat, ws in zip(weather.oat_f, weather.wind_speed_mph, strict=True)
-    ]
-
-
-def load_forecast_kwh(
-    curve: HeatingCurve,
-    weather: HourlyForecast,
-    t_room_f: float,
-    last_four_dist_kwh: list[tuple[int, float | None] | None],
-    last_four_oat_f: list[tuple[int, float | None] | None],
-) -> list[float]:
-    """Forecast of the house's hourly heat load from the regression model."""
-    dist_kwh: list[float | None] = [None if item is None else item[1] for item in last_four_dist_kwh][-4:]
-    oat_f: list[float | None] = [None if item is None else item[1] for item in last_four_oat_f][-4:]
-    
-    if not any(value is not None for value in dist_kwh) or not any(value is not None for value in oat_f):
-        load = baseline_load_kwh(curve, weather)
-    else:
-        alpha = curve.AlphaEx6 / 1e6
-        beta = curve.BetaEx6 / 1e6
-        gamma = curve.GammaEx6 / 1e6
-        delta = curve.DeltaEx6 / 1e6
-        epsilon = curve.EpsilonEx6 / 1e6
-        zeta = curve.ZetaEx6 / 1e6
-        eta = curve.EtaEx6 / 1e6
-        energy_ratio = curve.RhoTimes100 / 100
-        
-        load_window: list[float | None] = [None if value is None else energy_ratio * value for value in dist_kwh]
-        oat_window: list[float | None] = oat_f
-        
-        load = []
-        for oat, ws in zip(weather.oat_f, weather.wind_speed_mph, strict=True):
-            deltaT = max(0, t_room_f - oat)
-            # Solar irradiance is not in the weather forecast word yet; the
-            # delta term is zero until weather.forecast gets a solar field.
-            solar_w_m2 = 0
-            known_load = [value for value in load_window if value is not None]
-            prev_load = known_load[-1]
-            prev_load_average_4_hours = sum(known_load) / len(known_load)
-            known_oat = [value for value in oat_window if value is not None]
-            prev_oat_average_4_hours = sum(known_oat) / len(known_oat) if known_oat else 0.0
-            load.append(
-                max(
-                    0,
-                    alpha
-                    + beta * deltaT
-                    + gamma * ws * deltaT
-                    + delta * solar_w_m2
-                    + epsilon * prev_oat_average_4_hours
-                    + zeta * prev_load
-                    + eta * prev_load_average_4_hours
-                )
-            )
-            load_window = [*load_window, load[-1]][-4:]
-            oat_window = [*oat_window, oat][-4:]
-    return [round(x, 2) for x in load]
-
-
 def adjust_load_for_buffer(load_kwh: list[float], buffer_available_kwh: float) -> list[float]:
     """Add/remove load from the first hours to account for the buffer's current energy."""
     load = list(load_kwh)
@@ -215,30 +139,6 @@ def adjust_load_for_buffer(load_kwh: list[float], buffer_available_kwh: float) -
     return [round(x, 2) for x in load]
 
 
-def rswt_forecast_f(curve: HeatingCurve, load_kwh: Sequence[float], t_room_f: float) -> list[float]:
-    # Module constants; candidate heating.curve fields if houses prove to differ.
-    n = RSWT_RADIATOR_EXPONENT
-    cp = WATER_KWH_PER_KG_K
-
-    mdot = float(curve.MassFlowKgH)
-    q_dd = float(curve.DdPowerKw)
-    t_supply_dd = float(curve.DdRswtF)
-    t_room_dd_f = float(curve.DdRoomTempF)
-
-    t_supply_dd_c = fahrenheit_to_celsius(t_supply_dd)
-    t_room_c = fahrenheit_to_celsius(t_room_f)
-    t_room_dd_c = fahrenheit_to_celsius(t_room_dd_f)
-    
-    rad_scale = t_supply_dd_c - t_room_dd_c - q_dd/(2*mdot*cp)
-
-    rswt_list_f: list[float] = []
-    for q in load_kwh:
-        t_supply_c = t_room_c + rad_scale * (q/q_dd)**(1/n) + q/(2*mdot*cp)
-        rswt_list_f.append(round(celsius_to_fahrenheit(t_supply_c), 2))
-    
-    return rswt_list_f
-
-
 def build_flo_params(
     *,
     ops: OperationalParams,
@@ -251,8 +151,8 @@ def build_flo_params(
     store: StoreState,
     buffer_available_kwh: float,
     t_room_f: float,
-    last_four_dist_kwh: list[tuple[int, float | None] | None],
-    last_four_oat_f: list[tuple[int, float | None] | None],
+    last_four_dist_kwh: Sequence[HistoryEntry],
+    last_four_oat_f: Sequence[HistoryEntry],
     g_node_alias: str,
     start_unix_s: int,
     created_ms: int,
@@ -271,7 +171,7 @@ def build_flo_params(
     )
     load = load_forecast_kwh(ops.HeatingCurve, weather, t_room_f, last_four_dist_kwh, last_four_oat_f)
     load_adjusted = adjust_load_for_buffer(load, buffer_available_kwh)
-    rswt = rswt_forecast_f(ops.HeatingCurve, load, t_room_f)
+    rswt = [round(rswt_f(ops.HeatingCurve, x, t_room_f), 2) for x in load]
     tanks_modeled = water_store.TotalStoreTanks if storage_mode is SeasonalStorageMode.AllTanks else 1
     return FloParams(
         GNodeAlias=g_node_alias,

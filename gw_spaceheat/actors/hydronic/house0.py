@@ -605,11 +605,11 @@ class House0Hydronic(ColdJudgmentNode):
             )
 
         if self.heating_forecast is None:
-            max_buffer = self.data.ha1_params.MaxEwtF
+            max_buffer = self.ops.HeatingCurve.MaxEwtF
             max_rswt = 0
         else:
             max_rswt = round(max(self.heating_forecast.RswtF[:3]), 1)
-            max_buffer = min(max_rswt, self.data.ha1_params.MaxEwtF)
+            max_buffer = min(max_rswt, self.ops.HeatingCurve.MaxEwtF)
 
         buffer_full_ch_temp = self.data.latest_temperatures_f[buffer_full_ch]
         if buffer_full_ch_temp > max_buffer:
@@ -638,11 +638,11 @@ class House0Hydronic(ColdJudgmentNode):
         else:
             return False
 
-        if self.data.latest_temperatures_f[channel_used] >= self.data.ha1_params.MaxEwtF:
-            self.log(f"{channel_used}: {self.data.latest_temperatures_f[channel_used]} F >= {self.data.ha1_params.MaxEwtF} F")
+        if self.data.latest_temperatures_f[channel_used] >= self.ops.HeatingCurve.MaxEwtF:
+            self.log(f"{channel_used}: {self.data.latest_temperatures_f[channel_used]} F >= {self.ops.HeatingCurve.MaxEwtF} F")
             return True
         else:
-            self.log(f"{channel_used}: {self.data.latest_temperatures_f[channel_used]} F < {self.data.ha1_params.MaxEwtF} F")
+            self.log(f"{channel_used}: {self.data.latest_temperatures_f[channel_used]} F < {self.ops.HeatingCurve.MaxEwtF} F")
             return False
 
     def is_storage_colder_than_buffer(self, min_delta_f: float = 5.4, all_tanks_leaf_ally: bool = False) -> bool:

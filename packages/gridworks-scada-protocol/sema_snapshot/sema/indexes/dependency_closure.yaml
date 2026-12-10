@@ -1104,17 +1104,10 @@ types:
       - uuid4.str
       types: []
       versionless_types: []
-  ha1.params:
-    '007':
-      enums: []
-      formats: []
-      types: []
-      versionless_types: []
   heating.curve:
     '000':
       enums: []
       formats:
-      - positive.float
       - positive.int
       types: []
       versionless_types: []

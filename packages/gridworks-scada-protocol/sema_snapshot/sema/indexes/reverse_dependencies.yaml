@@ -912,7 +912,6 @@ formats:
     used_by:
     - async.btu.params:100
     - gw.operational.params:000
-    - heating.curve:000
     - hp.control.box.device.type.gt:000
     - hp.device.type.gt:000
     - i2c.ct.interface.capability:000

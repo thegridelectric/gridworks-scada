@@ -19,6 +19,7 @@ from gwsproto.named_types import SingleMachineState, SingleReading
 from gwsproto.named_types.hvac_zone import HvacZone
 from gwsproto.named_types.zone_call_circuit import ZoneCallCircuit
 from gwsproto.names.core.node_names import CoreNodeNames
+from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from gwsproto.property_format import SpaceheatName
 from result import Ok, Result
 
@@ -281,6 +282,18 @@ class ColdWatch(ColdJudgmentNode):
     @property
     def monitored_names(self) -> Sequence[MonitoredName]:
         return [MonitoredName(self.name, self.WATCH_S * 2.1)]
+
+    @property
+    def usable_kwh(self) -> float:
+        """The usable energy on the house as forecast, without local
+        control's LoadOverestimationPercent, as the stores-empty check
+        reads it. The derived generator sets it alongside the usable-energy
+        channel, so it counts only while that channel has a value: 0, as
+        for the channel, before the first one or once it flatlines."""
+        wh = self.data.unboosted_usable_energy_wh
+        if wh is None or not self.data.channel_has_value(HCN.usable_energy):
+            return 0
+        return wh / 1000
 
     async def main(self) -> None:
         while not self._stop_requested:
