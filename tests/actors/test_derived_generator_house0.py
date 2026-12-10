@@ -111,6 +111,14 @@ def a_day_of_forecast(actor: DerivedGenerator, now_s: float | None = None) -> He
     )
 
 
+def hold_forecast(actor: DerivedGenerator, forecast: HeatingForecast) -> None:
+    """`forecast` as both heating forecasts the generator holds: the house
+    as forecast and local control's, for tests the overestimation does not
+    concern."""
+    actor.data.heating_forecast = forecast
+    actor.data.local_control_heating_forecast = forecast
+
+
 def hot_tanks(actor: DerivedGenerator) -> None:
     """Every store and buffer layer at 150 F, the buffer read just now."""
     data = actor.data
@@ -128,7 +136,7 @@ def test_main_loop_pass_survives_the_first_forecast(app: ScadaApp) -> None:
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
     data = actor.data
-    data.heating_forecast = a_day_of_forecast(actor)
+    hold_forecast(actor, a_day_of_forecast(actor))
     actor.weather_forecast = a_weather_forecast(actor)
     hot_tanks(actor)
 
@@ -148,7 +156,7 @@ def test_usable_energy_does_not_depend_on_the_dispatch_hold(app: ScadaApp) -> No
     fact about the plant and the hold is a fact about dispatch."""
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
-    actor.data.heating_forecast = a_day_of_forecast(actor)
+    hold_forecast(actor, a_day_of_forecast(actor))
     actor.weather_forecast = a_weather_forecast(actor)
     hot_tanks(actor)
     actor.data.ops = actor.ops.model_copy(
@@ -211,7 +219,7 @@ def test_a_dormant_house_with_no_ally_loop_follows_a_cooling_store(app: ScadaApp
     local._impl.top_state = LocalControlTopState.Dormant
     assert local.top_state == LocalControlTopState.Dormant
 
-    actor.data.heating_forecast = a_day_of_forecast(actor).model_copy(update={"RswtF": [127.0] * 48})
+    hold_forecast(actor, a_day_of_forecast(actor).model_copy(update={"RswtF": [127.0] * 48}))
     actor.weather_forecast = a_weather_forecast(actor)
 
     read_plant(scada, actor, 150.0)
@@ -226,6 +234,33 @@ def test_a_dormant_house_with_no_ally_loop_follows_a_cooling_store(app: ScadaApp
     assert watch.stores_empty() is True
 
 
+def test_the_cold_watch_reads_usable_energy_without_the_overestimation(app: ScadaApp) -> None:
+    """The usable-energy channel runs on local control's forecast, the one
+    with LoadOverestimationPercent; the cold watch reads the house as
+    forecast. A 130 F store against local control's 145 F required supply
+    extracts nothing, more than 10 F under; against the house's 120 F it
+    still holds energy, so the cold watch does not call it empty."""
+    scada = app.scada
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    watch = app.get_communicator_as_type(CoreNodeNames.cold_watch, ColdWatch)
+    assert actor is not None and watch is not None
+    assert watch.usable_kwh == 0, "nothing before the channel's first value"
+
+    day = a_day_of_forecast(actor)
+    actor.data.heating_forecast = day.model_copy(update={"RswtF": [120.0] * 48})
+    actor.data.local_control_heating_forecast = day.model_copy(update={"RswtF": [145.0] * 48})
+    actor.weather_forecast = a_weather_forecast(actor)
+
+    read_plant(scada, actor, 130.0)
+    assert published_usable_wh(actor, scada) == 0
+    assert actor.data.unboosted_usable_energy_wh is not None and actor.data.unboosted_usable_energy_wh > 0
+    assert watch.usable_kwh == actor.data.unboosted_usable_energy_wh / 1000
+    assert watch.is_storage_empty() is False
+
+    actor.data.flush_channel_from_latest(HCN.usable_energy)
+    assert watch.usable_kwh == 0, "a flatlined channel takes the house's value with it"
+
+
 def test_buffer_only_usable_energy_is_one_tank_of_water(
     app: ScadaApp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -238,7 +273,7 @@ def test_buffer_only_usable_energy_is_one_tank_of_water(
     (tank,) = actor.layout.store_tanks.values()
     monkeypatch.setattr(actor.layout, "store_tanks", {1: tank, 2: tank})
     assert len(actor.layout.store_tanks) == 2
-    actor.data.heating_forecast = a_day_of_forecast(actor)
+    hold_forecast(actor, a_day_of_forecast(actor))
     actor.weather_forecast = a_weather_forecast(actor)
     hot_tanks(actor)
 

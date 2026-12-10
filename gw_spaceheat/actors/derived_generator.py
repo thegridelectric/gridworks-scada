@@ -736,6 +736,8 @@ class DerivedGenerator(ShNodeActor):
         type_name = model.get("TypeName")
         if type_name == UsableEnergyLayered.type_name_value():
             value = self.compute_usable_energy_wh()
+            if value is not None:
+                self.data.unboosted_usable_energy_wh = self.compute_unboosted_usable_energy_wh()
 
         elif type_name == RequiredEnergyLayered.type_name_value():
             value = self.compute_required_energy_wh()
@@ -963,9 +965,22 @@ class DerivedGenerator(ShNodeActor):
 
     # Compute usable and required energy
     def compute_usable_energy_wh(self) -> int | None:
+        """The usable energy on local control's heating forecast, the one
+        whose load carries the ops word's LoadOverestimationPercent: the
+        value of the usable-energy channel. Local control compares it with
+        the required energy, which runs on the same forecast."""
+        return self.usable_energy_wh(self.data.local_control_heating_forecast)
+
+    def compute_unboosted_usable_energy_wh(self) -> int | None:
+        """The usable energy on the house as forecast, without the
+        overestimation: what the cold watch reads to judge the stores
+        empty."""
+        return self.usable_energy_wh(self.data.heating_forecast)
+
+    def usable_energy_wh(self, forecast: HeatingForecast | None) -> int | None:
         """
-        Computes the usable thermal energy (kWh) currently stored
-        above the forecast-constrained return-water temperature.
+        Computes the usable thermal energy (Wh) currently stored
+        above the return-water temperature `forecast` constrains.
 
         This method:
         - Simulates layer-by-layer discharge of tanks or buffer
@@ -977,7 +992,7 @@ class DerivedGenerator(ShNodeActor):
         if not buffer_fresh(self.data, self.layout):
             return None
 
-        if self.heating_forecast is None:
+        if forecast is None:
             self.log("Skipping energy update: heating_forecast not yet available")
             return None
 
@@ -1024,7 +1039,7 @@ class DerivedGenerator(ShNodeActor):
         usable_kwh = 0
         while True:
             hottest_f = simulated_layers_f[0]
-            rwt_f =self.rwt_f(hottest_f)
+            rwt_f = self.rwt_f(hottest_f, forecast)
 
             if rwt_f is None:
                 return
@@ -1062,16 +1077,21 @@ class DerivedGenerator(ShNodeActor):
             self.last_evaluated_strategy = time.time()
         else:
             return
-        simulated_layers = [self.ops.HeatingCurve.MaxEwtF]*3   
+        # Compared with the required energy, so on the same forecast:
+        # local control's.
+        forecast = self.data.local_control_heating_forecast
+        if forecast is None:
+            return
+        simulated_layers = [self.ops.HeatingCurve.MaxEwtF]*3
         max_buffer_usable_kwh = 0
         while True:
-            if round(self.rwt_f(simulated_layers[0])) == round(simulated_layers[0]):
+            if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
                 simulated_layers = [sum(simulated_layers)/len(simulated_layers) for x in simulated_layers]
-                if round(self.rwt_f(simulated_layers[0])) == round(simulated_layers[0]):
+                if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
                     break
-            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0])) * 5/9
+            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast)) * 5/9
             max_buffer_usable_kwh += self.LITERS_PER_LAYER * self.WATER_KWH_PER_KG_K * delta_t_celcius
-            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0])]          
+            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast)]
         self.log(f"Max buffer usable energy: {round(max_buffer_usable_kwh,1)} kWh")
         required_energy_kwh = self.data.latest_value(HCN.required_energy, 0) / 1000
         if round(max_buffer_usable_kwh,1) < round(required_energy_kwh,1):
@@ -1311,7 +1331,8 @@ class DerivedGenerator(ShNodeActor):
         This is not "the return water temperature at required SWT".
         It is a load- and forecast-limited effective return temperature.
         Reads `forecast`, by default the house as forecast
-        (data.heating_forecast); required energy passes local control's.
+        (data.heating_forecast); the usable and required energy channels
+        pass local control's.
 
         Hardcoded tariff assumption: which forecast hours count is asked of
         the ops word's Tariff.OnPeakWindows, but "the morning window is still

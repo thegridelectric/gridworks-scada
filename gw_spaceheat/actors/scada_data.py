@@ -176,12 +176,17 @@ class ScadaData:
         self.latest_power_w: Optional[int] = None
         # The derived generator stores two heating forecasts from the same
         # load forecast. heating_forecast is the house as forecast: the leaf
-        # ally, cold watch and usable energy read it, and the LTN gets it.
+        # ally and cold watch read it, and the LTN gets it.
         # local_control_heating_forecast has the load raised by the ops
         # word's LoadOverestimationPercent, and only local control (and the
-        # required energy it reads) uses it.
+        # usable and required energy channels it reads) uses it.
         self.heating_forecast: HeatingForecast | None = None
         self.local_control_heating_forecast: HeatingForecast | None = None
+        # The usable energy (Wh) on heating_forecast, for the cold watch's
+        # stores-empty check. The derived generator sets it each time it
+        # publishes the usable-energy channel, which is on local control's
+        # forecast. Not a channel: nothing outside this process reads it.
+        self.unboosted_usable_energy_wh: int | None = None
         self.recent_fsm_reports = {}
         self.flush_recent_readings()
 
