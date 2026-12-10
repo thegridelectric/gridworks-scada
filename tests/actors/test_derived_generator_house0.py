@@ -328,21 +328,133 @@ def pin_clock(
     return fixed
 
 
+def a_day_of_distinct_loads(actor: DerivedGenerator, now_s: float) -> HeatingForecast:
+    """Hourly for 24 h from the next hour, as the field's heating forecast
+    is: a different small load every hour, so a sum over the wrong hours
+    shows, and small enough that the store's maximum never caps it."""
+    times = forecast_hours(now_s)[:24]
+    return HeatingForecast(
+        FromGNodeAlias=actor.layout.scada_g_node_alias,
+        Time=times,
+        AvgPowerKw=[0.01 * (i + 1) for i in range(24)],
+        RswtF=[120.0] * 24,
+        RswtDeltaTF=[20.0] * 24,
+        WeatherUid=str(uuid.uuid4()),
+        ForecastCreatedS=int(now_s),
+    )
+
+
+def versant_clock_rule_kwh(actor: DerivedGenerator, now: datetime.datetime) -> float:
+    """The required energy as the Versant A-1 tariff states it by the clock:
+    weekday on-peak 07:00-12:00 and 16:00-20:00, so a morning bucket at 7
+    to 11, a midday gap at 12 to 15 and an afternoon bucket at 16 to 19,
+    prepared for from 20:00 the evening before a weekday and from 12:00
+    for the afternoon. The oracle the tariff-reading pass is held to on
+    the fixture tariff."""
+    forecast = actor.data.heating_forecast
+    weather = actor.weather_forecast.next_hours(48, now_s=now.timestamp())
+    times = [datetime.datetime.fromtimestamp(x, tz=actor.timezone) for x in forecast.Time]
+    weather_times = [datetime.datetime.fromtimestamp(x, tz=actor.timezone) for x in weather.time]
+
+    def bucket(lo: int, hi: int, values: list[float], at: list[datetime.datetime]) -> list[float]:
+        return [v for t, v in zip(at, values) if lo <= t.hour <= hi]
+
+    morning = sum(bucket(7, 11, forecast.AvgPowerKw, times))
+    midday = sum(bucket(12, 15, forecast.AvgPowerKw, times))
+    afternoon = sum(bucket(16, 19, forecast.AvgPowerKw, times))
+    weekday, hour = now.weekday(), now.hour
+    p = actor.params
+    if ((weekday < 4 or weekday == 6) and hour >= 20) or (weekday < 5 and hour <= 6):
+        midday_oat = min(bucket(12, 15, weather.oat_f, weather_times))
+        midday_highest_rswt = max(bucket(12, 15, forecast.RswtF, times))
+        midday_lwt = min(midday_highest_rswt * 1.3, p.MaxEwtF)
+        midday_cop = p.CopIntercept + p.CopLwtMinusOatCoeff * max(0, midday_lwt - midday_oat)
+        afternoon_missing = afternoon - (0.8 * 4 * p.HpMaxKwEl * midday_cop - midday)
+        return morning + max(0, afternoon_missing)
+    if weekday < 5 and 12 <= hour < 16:
+        return afternoon
+    return 0.0
+
+
+@pytest.mark.parametrize("hp_max_kw_el", [None, 0.0], ids=["recharge-covers-the-afternoon", "no-recharge"])
 @pytest.mark.parametrize("day", range(7), ids=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
-def test_required_energy_at_every_hour_of_every_weekday(
-    app: ScadaApp, monkeypatch: pytest.MonkeyPatch, day: int
+def test_required_energy_reads_the_fixture_tariff_as_the_clock_rule_states_it(
+    app: ScadaApp, monkeypatch: pytest.MonkeyPatch, day: int, hp_max_kw_el: float | None
 ) -> None:
-    """With the two forecasts the field holds, the pass returns a
-    non-negative number of watt-hours whatever the hour and the day."""
+    """At every hour of every day of the week, the pass that asks the
+    tariff for its windows gives the number the Versant clock rule gives,
+    both when the midday recharge covers the afternoon and when the heat
+    pump is given no power so the afternoon's whole need is stored."""
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
     hot_tanks(actor)
+    if hp_max_kw_el is not None:
+        monkeypatch.setattr(actor.data, "ha1_params", actor.params.model_copy(update={"HpMaxKwEl": hp_max_kw_el}))
     for hour in range(24):
         now = pin_clock(monkeypatch, actor, hour, day)
-        actor.data.heating_forecast = a_day_of_forecast(actor, now.timestamp())
+        actor.data.heating_forecast = a_day_of_distinct_loads(actor, now.timestamp())
         actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
         required_wh = actor.compute_required_energy_wh()
-        assert isinstance(required_wh, int) and required_wh >= 0, f"day {day} hour {hour}"
+        expected_wh = versant_clock_rule_kwh(actor, now) * 1000
+        assert isinstance(required_wh, int)
+        assert abs(required_wh - expected_wh) <= 1, f"day {day} hour {hour}: {required_wh} vs {expected_wh}"
+
+
+def afternoon_only_tariff(actor: DerivedGenerator, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ops word's tariff with one OnPeak window a day, the 16:00 one."""
+    d = actor.ops.model_dump(by_alias=True, exclude_none=True, mode="json")
+    onpeak = next(p for p in d["Tariff"]["Periods"] if p["Period"] == "OnPeak")
+    onpeak["Windows"] = [w for w in onpeak["Windows"] if w["Start"] == "16:00"]
+    monkeypatch.setattr(actor.data, "ops", OperationalParams.model_validate(d))
+
+
+@pytest.mark.parametrize(
+    ("hour", "prepares"),
+    [
+        (21, False),  # the next window, tomorrow 16:00, is 19 h away
+        (6, True),  # 10 h away: one window ahead, no midday gap
+        (13, True),
+        (17, False),  # on-peak
+    ],
+)
+def test_required_energy_on_a_one_window_tariff_is_that_window_alone(
+    app: ScadaApp, monkeypatch: pytest.MonkeyPatch, hour: int, prepares: bool
+) -> None:
+    """With one OnPeak window a day the pass stores that window's energy and
+    nothing for a morning the tariff does not have."""
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    hot_tanks(actor)
+    afternoon_only_tariff(actor, monkeypatch)
+    now = pin_clock(monkeypatch, actor, hour)
+    actor.data.heating_forecast = a_day_of_distinct_loads(actor, now.timestamp())
+    actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
+    forecast = actor.data.heating_forecast
+    window_kwh = sum(
+        kw for t, kw in zip(forecast.Time, forecast.AvgPowerKw)
+        if 16 <= datetime.datetime.fromtimestamp(t, tz=actor.timezone).hour <= 19
+    )
+    expected_wh = int(window_kwh * 1000) if prepares else 0
+    assert abs(actor.compute_required_energy_wh() - expected_wh) <= 1
+
+
+@pytest.mark.parametrize(
+    ("day", "hour"),
+    [(-5, 21), (-4, 6)],  # Wednesday 2025-12-31 evening; New Year's Day, a Thursday, before dawn
+)
+def test_required_energy_before_a_weekday_holiday_is_zero(
+    app: ScadaApp, monkeypatch: pytest.MonkeyPatch, day: int, hour: int
+) -> None:
+    """A weekday holiday reads as Sunday in the tariff, so no on-peak window
+    opens on it and the pass prepares for nothing."""
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    hot_tanks(actor)
+    now = pin_clock(monkeypatch, actor, hour, day)
+    assert now.weekday() in (2, 3)
+    actor.data.heating_forecast = a_day_of_distinct_loads(actor, now.timestamp())
+    actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
+    assert actor.compute_required_energy_wh() == 0
 
 
 @pytest.mark.parametrize("hour", [10, 13, 21])
@@ -436,10 +548,7 @@ def test_rwt_f_follows_a_changed_window(app: ScadaApp, monkeypatch: pytest.Monke
     pin_clock(monkeypatch, actor, 21)
     actor.data.heating_forecast = forecast_at(actor, {(1, 8): 170.0, (1, 17): 140.0})
     monkeypatch.setattr(actor, "delta_T", lambda swt: 10.0)
-    d = actor.ops.model_dump(by_alias=True, exclude_none=True, mode="json")
-    onpeak = next(p for p in d["Tariff"]["Periods"] if p["Period"] == "OnPeak")
-    onpeak["Windows"] = [w for w in onpeak["Windows"] if w["Start"] == "16:00"]
-    monkeypatch.setattr(actor.data, "ops", OperationalParams.model_validate(d))
+    afternoon_only_tariff(actor, monkeypatch)
     assert actor.rwt_f(150.0) == 140.0
 
 

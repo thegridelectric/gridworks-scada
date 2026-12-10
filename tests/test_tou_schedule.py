@@ -101,5 +101,31 @@ def test_next_onpeak_window() -> None:
     assert over_thanksgiving == (at(2026, 11, 27, 7), at(2026, 11, 27, 12))
 
 
+def test_windows_on_a_day() -> None:
+    t = versant()
+    tuesday = tou_schedule.windows_on(t, date(2026, 12, 1), TouPeriod.OnPeak)
+    assert tuesday == [
+        (at(2026, 12, 1, 7), at(2026, 12, 1, 12)),
+        (at(2026, 12, 1, 16), at(2026, 12, 1, 20)),
+    ]
+    assert tou_schedule.windows_on(t, date(2026, 12, 5), TouPeriod.OnPeak) == []
+    # Thanksgiving reads as Sunday: no on-peak window on a Thursday.
+    assert tou_schedule.windows_on(t, date(2026, 11, 26), TouPeriod.OnPeak) == []
+
+
+def test_clock_windows_split_by_wall_time() -> None:
+    t = versant()
+    ended, remaining = tou_schedule.clock_windows_split(t, at(2026, 12, 5, 13), TouPeriod.OnPeak)
+    assert [w.Start for w in ended] == ["07:00"]
+    assert [w.Start for w in remaining] == ["16:00"]
+    # End is exclusive, so at 12:00 the morning window has ended.
+    ended, _ = tou_schedule.clock_windows_split(t, at(2026, 12, 1, 12), TouPeriod.OnPeak)
+    assert [w.Start for w in ended] == ["07:00"]
+    ended, remaining = tou_schedule.clock_windows_split(t, at(2026, 12, 1, 21), TouPeriod.OnPeak)
+    assert len(ended) == 2 and remaining == []
+    ended, remaining = tou_schedule.clock_windows_split(t, at(2026, 12, 1, 3), TouPeriod.OnPeak)
+    assert ended == [] and len(remaining) == 2
+
+
 def test_no_window_for_a_period_the_tariff_lacks() -> None:
     assert tou_schedule.next_window(versant(), at(2026, 12, 1, 5), TouPeriod.Unknown) is None

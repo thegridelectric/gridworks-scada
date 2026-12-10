@@ -97,18 +97,32 @@ def window_on(tariff: ResidentialTouTariff, window: TouWindow, d: date) -> Windo
     )
 
 
+def windows_on(tariff: ResidentialTouTariff, d: date, period: TouPeriod) -> list[Window]:
+    """The period's windows on the date `d`, in order of opening; a holiday
+    takes the windows of HolidayReadAs."""
+    day = schedule_day(tariff, d)
+    return sorted(
+        (window_on(tariff, w, d) for w in tariff.windows(period) if day in w.Days),
+        key=lambda w: w.start,
+    )
+
+
 def next_window(tariff: ResidentialTouTariff, at: datetime, period: TouPeriod) -> Optional[Window]:
     """The first window of `period` that opens after `at`, within the lookahead;
     None when the tariff has no such window."""
     local = in_tariff_zone(tariff, at)
     for k in range(LOOKAHEAD_DAYS):
-        d = local.date() + timedelta(days=k)
-        day = schedule_day(tariff, d)
-        todays = sorted(
-            (window_on(tariff, w, d) for w in tariff.windows(period) if day in w.Days),
-            key=lambda w: w.start,
-        )
-        for window in todays:
+        for window in windows_on(tariff, local.date() + timedelta(days=k), period):
             if window.start > local:
                 return window
     return None
+
+
+def clock_windows_split(
+    tariff: ResidentialTouTariff, at: datetime, period: TouPeriod
+) -> tuple[list[TouWindow], list[TouWindow]]:
+    """The period's windows, on any day of the week, split by `at`'s wall
+    time: those whose End has passed, and those whose End has not."""
+    hh_mm = in_tariff_zone(tariff, at).strftime("%H:%M")
+    windows = tariff.windows(period)
+    return [w for w in windows if w.End <= hh_mm], [w for w in windows if w.End > hh_mm]
