@@ -14,6 +14,7 @@ from gwproactor import Actor
 from gwproto import Message
 
 from actors.config import ScadaSettings
+from actors.hydronic.store_temps import temperature_channel_names
 from actors.scada_data import ScadaData
 import tou_schedule
 from gwsproto.conversions.temperature import Temperature
@@ -62,20 +63,19 @@ class ShNodeActor(Actor, ABC):
             )
         super().__init__(name, services)
         self.timezone = pytz.timezone(self.ops.Tariff.TimezoneStr)
-        # set temperature_channel_names
-        self.tank_temp_channel_names = list(HCN.buffer.effective)
-        for tank_idx in sorted(self.layout.store_tanks):
-            tank = self.layout.store_tanks[tank_idx]
-            self.tank_temp_channel_names.extend([tank.depth1, tank.depth2, tank.depth3])
-
-        self.pipe_temp_channel_names = [
+        self.temperature_channel_names = temperature_channel_names(self.layout)
+        pipes = {
             HCN.hp_ewt, HCN.hp_lwt,
-             HCN.dist_swt, HCN.dist_rwt, 
-            HCN.buffer_cold_pipe, HCN.buffer_hot_pipe, 
+            HCN.dist_swt, HCN.dist_rwt,
+            HCN.buffer_cold_pipe, HCN.buffer_hot_pipe,
             HCN.store_cold_pipe, HCN.store_hot_pipe,
+        }
+        self.pipe_temp_channel_names = [
+            name for name in self.temperature_channel_names if name in pipes
         ]
-
-        self.temperature_channel_names =  self.tank_temp_channel_names + self.pipe_temp_channel_names
+        self.tank_temp_channel_names = [
+            name for name in self.temperature_channel_names if name not in pipes
+        ]
 
         self.setpoints_at_onpeak_start: dict[SpaceheatName, Temperature] = {}
 
@@ -342,7 +342,7 @@ class ShNodeActor(Actor, ABC):
     def channel_temperature(self, channel_name: SpaceheatName) -> Optional[Temperature]:
         """The channel's latest value with the encoding the layout declares
         for it; None when there is no value yet."""
-        raw = self.data.latest_channel_values.get(channel_name)
+        raw = self.data.latest_value(channel_name)
         if raw is None:
             return None
         return self.layout.channel_registry.temperature(channel_name, raw)
@@ -370,7 +370,7 @@ class ShNodeActor(Actor, ABC):
     def sieg_flow_gpm(self) -> Optional[float]:
         """Returns the latest siegenthaler flow in gallons per minute, or None
         if it does not exist"""
-        sieg_x_100 = self.data.latest_channel_values.get(House0ChannelNames.sieg_flow)
+        sieg_x_100 = self.data.latest_value(House0ChannelNames.sieg_flow)
         if sieg_x_100 is None:
             return None
         return sieg_x_100 / 100
@@ -378,7 +378,7 @@ class ShNodeActor(Actor, ABC):
     def primary_flow_gpm(self) -> Optional[float]:
         """Returns the latest primary flow in gallons per minute, or None
         if it does not exist"""
-        primary_x_100 = self.data.latest_channel_values.get(HCN.primary_flow)
+        primary_x_100 = self.data.latest_value(HCN.primary_flow)
         if primary_x_100 is None:
             return None
         return primary_x_100 / 100

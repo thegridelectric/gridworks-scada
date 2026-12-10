@@ -193,9 +193,8 @@ def read_at(
     actor: NolanBufferOnlyTou, channel_name: str, value: int | None, age_s: float = 0
 ) -> None:
     """A reading of the channel taken age_s ago; None is no reading."""
-    actor.data.latest_channel_values[channel_name] = value
-    actor.data.latest_channel_unix_ms[channel_name] = (
-        None if value is None else int((time.time() - age_s) * 1000)
+    actor.data.record_latest(
+        channel_name, value, None if value is None else int((time.time() - age_s) * 1000)
     )
 
 

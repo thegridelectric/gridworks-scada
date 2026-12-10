@@ -363,8 +363,8 @@ class SiegLoop(House0Hydronic):
             if channel is None:
                 continue
             label = f"{name}*" if isinstance(channel, DerivedChannel) else name
-            raw = self.data.latest_channel_values.get(name)
-            unix_ms = self.data.latest_channel_unix_ms.get(name)
+            raw = self.data.latest_value(name)
+            unix_ms = self.data.latest_read_unix_ms(name)
             if raw is None or unix_ms is None:
                 parts.append(f"{label}=--")
             else:

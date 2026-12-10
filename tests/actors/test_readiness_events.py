@@ -15,6 +15,7 @@ from gwsproto.names.core.node_names import CoreNodeNames
 from scada_app import ScadaApp
 from tests.actors.test_derived_generator_house0 import a_day_of_forecast, a_weather_forecast
 from tests.actors.test_sensor_freshness import NOLAN, WILLOW, make_app
+from tests.utils.channel_data import set_latest_read_time
 
 PAIRS = {"nolan": NOLAN, "willow": WILLOW}
 
@@ -62,7 +63,7 @@ def test_buffer_fresh_once_is_set_on_the_synced_reading_path(app: ScadaApp) -> N
     scada.process_synced_readings(scada.node, synced(channels[-1:], now))
     assert scada.data.buffer_fresh_once.is_set()
     assert buffer_fresh(scada.data, app.hardware_layout)
-    scada.data.latest_channel_unix_ms[channels[0]] = int((now - 24 * 3600) * 1000)
+    set_latest_read_time(scada.data, channels[0], int((now - 24 * 3600) * 1000))
     assert not buffer_fresh(scada.data, app.hardware_layout)
     assert scada.data.buffer_fresh_once.is_set()
 
@@ -125,7 +126,7 @@ def test_the_energy_passes_wait_for_a_fresh_buffer() -> None:
     assert actor.compute_required_energy_wh() is None
     stamp = int(time.time() * 1000)
     for ch in dispatch_channels(app.hardware_layout):
-        actor.data.latest_channel_unix_ms[ch] = stamp
+        set_latest_read_time(actor.data, ch, stamp)
     assert isinstance(actor.compute_usable_energy_wh(), int)
     assert isinstance(actor.compute_required_energy_wh(), int)
 

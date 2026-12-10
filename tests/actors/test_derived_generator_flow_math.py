@@ -20,6 +20,7 @@ from gwsproto.named_types import ChannelReadings, SingleReading
 from gwsproto.names.core.node_names import CoreNodeNames
 from plant_link import InProcessPlantLink, PlantLinkKind
 from scada_app import ScadaApp
+from tests.utils.channel_data import set_latest_value
 
 CONFIG = Path(__file__).parent.parent / "config"
 PAIRS = {
@@ -28,8 +29,8 @@ PAIRS = {
 }
 # which sieg flow each little house derives, and from what
 DERIVED_SIEG_FLOW = {
-    "house0-orange": ("sieg-send-flow", lambda v: v["primary-flow"] - v["sieg-flow"]),
-    "house0-willow": ("primary-flow", lambda v: v["sieg-send-flow"] + v["sieg-flow"]),
+    "house0-orange": ("sieg-send-flow", lambda v: v("primary-flow") - v("sieg-flow")),
+    "house0-willow": ("primary-flow", lambda v: v("sieg-send-flow") + v("sieg-flow")),
 }
 # what the test, playing the plant, shows on a flow sensor's channels
 SHOWN_BY_TELEMETRY = {
@@ -104,7 +105,7 @@ def test_difference_emits_minuend_minus_subtrahend(actor: DerivedGenerator) -> N
         actor, "sieg-send-flow", "difference", ["primary-flow", "sieg-flow"]
     )
     sent = capture_sends(actor)
-    actor.data.latest_channel_values["sieg-flow"] = 300
+    set_latest_value(actor.data, "sieg-flow", 300)
     actor.handle_difference(dc, reading("primary-flow", 1000))
     assert len(sent) == 1
     _, out = sent[0]
@@ -117,7 +118,7 @@ def test_difference_waits_for_both_inputs(actor: DerivedGenerator) -> None:
         actor, "sieg-send-flow", "difference", ["primary-flow", "sieg-flow"]
     )
     sent = capture_sends(actor)
-    actor.data.latest_channel_values.pop("sieg-flow", None)
+    set_latest_value(actor.data, "sieg-flow", None)
     actor.handle_difference(dc, reading("primary-flow", 1000))
     assert sent == []  # sieg-flow never seen: nothing emitted
 
@@ -127,7 +128,7 @@ def test_difference_fires_on_either_input(actor: DerivedGenerator) -> None:
         actor, "sieg-send-flow", "difference", ["primary-flow", "sieg-flow"]
     )
     sent = capture_sends(actor)
-    actor.data.latest_channel_values["primary-flow"] = 1000
+    set_latest_value(actor.data, "primary-flow", 1000)
     actor.handle_difference(
         dc, reading("sieg-flow", 250)
     )  # the subtrahend arrives fresh
@@ -139,7 +140,7 @@ def test_sum_emits_total_of_inputs(actor: DerivedGenerator) -> None:
         actor, "primary-flow-derived", "sum", ["sieg-send-flow", "sieg-flow"]
     )
     sent = capture_sends(actor)
-    actor.data.latest_channel_values["sieg-flow"] = 300
+    set_latest_value(actor.data, "sieg-flow", 300)
     actor.handle_sum(dc, reading("sieg-send-flow", 700))
     assert sent[0][1].Value == 1000
 
@@ -225,8 +226,8 @@ def test_each_house_derives_its_missing_sieg_flow_from_its_sim_sensors(pair: str
     )
 
     derived_name, arithmetic = DERIVED_SIEG_FLOW[pair]
-    latest = scada.data.latest_channel_values
-    assert latest["sieg-flow"] == 400
+    latest = scada.data.latest_value
+    assert latest("sieg-flow") == 400
     assert [r.ChannelName for r in emitted if r.ChannelName.endswith("-flow")] == [derived_name]
     (reading,) = [r for r in emitted if r.ChannelName == derived_name]
     assert reading.Value == arithmetic(latest)
@@ -257,7 +258,7 @@ def test_a_derived_reading_feeds_the_derived_channels_that_take_it(
     actor.layout.derived_channels[total.Name] = total
     actor.init_derived_channels()
     sent = capture_sends(actor)
-    actor.data.latest_channel_values["sieg-flow"] = 300
+    set_latest_value(actor.data, "sieg-flow", 300)
     actor._dispatch_derived_input(reading("primary-flow", 700))
     ours = [(out.ChannelName, out.Value) for _, out in sent if out.ChannelName in {alias.Name, total.Name}]
     assert ours == [("primary-flow-alias", 700), ("total-flow", 1000)]
@@ -268,7 +269,7 @@ def test_channel_readings_from_a_flow_pico_feed_the_derived_channels(actor: Deri
     the generator takes each reading in order, as it takes a SingleReading.
     On orange, primary-flow arriving fires the difference sieg-send-flow."""
     sent = capture_sends(actor)
-    actor.data.latest_channel_values["sieg-flow"] = 300
+    set_latest_value(actor.data, "sieg-flow", 300)
     actor.process_message(
         Message(
             Src="primary-flow",

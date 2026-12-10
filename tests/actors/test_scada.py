@@ -29,7 +29,7 @@ def test_scada_small():
     assert layout.power_meter_node == layout.node(CoreNodeNames.asset_power_meter)
     channel_names = [ch.Name for ch in scada._data.my_channels]
     assert (
-        list(scada._data.latest_channel_values.keys())
+        list(scada._data._latest_channel_values.keys())
         == channel_names
     )
     assert (

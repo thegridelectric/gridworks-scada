@@ -14,8 +14,7 @@ COLD_PIPE = "store-cold-pipe"
 
 
 def run(temps: dict[str, float]) -> dict[str, float]:
-    scrub_and_fill_store_temps(temps, LAYERS, COLD_PIPE)
-    return temps
+    return scrub_and_fill_store_temps(temps, LAYERS, COLD_PIPE)
 
 
 def test_bounds_are_the_edges_of_water_in_a_tank() -> None:
@@ -59,5 +58,7 @@ def test_an_implausible_cold_pipe_is_ignored() -> None:
 
 
 def test_no_valid_reading_fills_nothing() -> None:
-    assert run({"tank1-depth1": 300.0}) == {}
+    temps = {"tank1-depth1": 300.0}
+    assert run(temps) == {}
+    assert temps == {"tank1-depth1": 300.0}
     assert run({COLD_PIPE: 100.0}) == {COLD_PIPE: 100.0}

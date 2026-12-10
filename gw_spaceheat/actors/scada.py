@@ -72,7 +72,7 @@ from gwsproto.enums import (FiveVBossState, HpBossState, LeafAllyBufferOnlyState
 
 from gwsproto.named_types import ( ActuatorsReady,
     AdminDispatch, AdminAnalogDispatch, AdminKeepAlive, AdminReleaseControl, AllyGivesUp, ChannelFlatlined,
-    FloOptimalPath, FloParams, FloPreviousRun, FloRecommendation,
+    FloOptimalPath, FloParams, FloPreviousRun, FloRecommendation, FloRefusal,
     FsmEvent, Glitch, GoDormant, CommandInterface, CommandTransition, LayoutLite, NoNewContractWarning,
     ResetHpKeepValue, ScadaControlCapabilities,
     SendControlCapabilities, SendLayout, SetLwtControlParams, SetTargetLwt, SiegLoopEndpointValveAdjustment,
@@ -406,9 +406,9 @@ class Scada(PrimeActor, ScadaInterface):
                     self.process_fsm_full_report(from_node, payload)
                 except Exception as e:
                     self.logger.error(f"problem with process_fsm_full_report: \n {e}")
-            case FloOptimalPath() | FloParams() | FloPreviousRun() | FloRecommendation():
-                # The LTN's record of its FLO run, addressed to the scada so the
-                # broker journals it; nothing for the scada to do with it.
+            case FloOptimalPath() | FloParams() | FloPreviousRun() | FloRecommendation() | FloRefusal():
+                # The LTN's record of its FLO run, and a refusal of one, addressed
+                # to the scada so the broker journals it; nothing for the scada to do.
                 pass
             case Glitch():
                 new_glitch = Glitch(
@@ -723,10 +723,9 @@ class Scada(PrimeActor, ScadaInterface):
 
         self._data.recent_channel_unix_ms[ch.Name] += payload.ScadaReadTimeUnixMsList
         if len(payload.ValueList) > 0:
-            self._data.latest_channel_values[ch.Name] = payload.ValueList[-1]
-            self._data.latest_channel_unix_ms[
-                ch.Name
-            ] = payload.ScadaReadTimeUnixMsList[-1]
+            self._record_latest(
+                ch.Name, payload.ValueList[-1], payload.ScadaReadTimeUnixMsList[-1]
+            )
 
     def process_break_service_contract(
         self, from_node: ShNode, payload: BreakServiceContract
@@ -981,8 +980,7 @@ class Scada(PrimeActor, ScadaInterface):
             raise Exception(f"Missing channel name {payload.ChannelName}!")
         self._data.recent_channel_values[ch.Name].append(payload.Value)
         self._data.recent_channel_unix_ms[ch.Name].append(payload.ScadaReadTimeUnixMs)
-        self._data.latest_channel_values[ch.Name] = payload.Value
-        self._data.latest_channel_unix_ms[ch.Name] = payload.ScadaReadTimeUnixMs
+        self._record_latest(ch.Name, payload.Value, payload.ScadaReadTimeUnixMs)
         self.note_reading_for_buffer_fresh()
         self._forward_single_reading(payload)
         self.forward_to_channel_subscribers(from_node, ch.Name, payload)
@@ -1015,8 +1013,7 @@ class Scada(PrimeActor, ScadaInterface):
             self._data.recent_channel_unix_ms[ch.Name].append(
                 payload.ScadaReadTimeUnixMs
             )
-            self._data.latest_channel_values[ch.Name] = payload.ValueList[idx]
-            self._data.latest_channel_unix_ms[ch.Name] = payload.ScadaReadTimeUnixMs
+            self._record_latest(ch.Name, payload.ValueList[idx], payload.ScadaReadTimeUnixMs)
             # Posts to the derived generator
             capturer = self._layout.parent_node(ch.captured_by_node) if channel_name in self._layout.data_channels else self.node
             if (
@@ -1624,6 +1621,25 @@ class Scada(PrimeActor, ScadaInterface):
                     MessageCreatedMs=int(time.time() * 1000),
                 ),
             )
+
+    def _record_latest(
+        self, channel_name: str, value: int | None, read_unix_ms: int | None
+    ) -> None:
+        """Record the channel's latest value and read time in the shared data
+        (which updates its Fahrenheit key too). A failed temperature
+        conversion goes to the LTN as a warning glitch."""
+        for note in self._data.record_latest(channel_name, value, read_unix_ms):
+            self._send_to(
+                self.ltn,
+                Glitch(
+                    FromGNodeAlias=self.g_node_alias,
+                    Node=self.node.name,
+                    Type=LogLevel.Warning,
+                    Summary="temperature-conversion-failed",
+                    Details=note,
+                ),
+            )
+            self.log(f"Warning Glitch: {note}")
 
     def buffer_fresh(self) -> bool:
         """The channels the family's control needs to judge the buffer are

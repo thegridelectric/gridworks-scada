@@ -42,6 +42,7 @@ from sema_to_dc import load_layout
 from tests.actors.test_relays_boot import CONFIG, LAYOUTS, ROWS, Row, row_ops
 from actors.hydronic.shared import dispatch_channels
 from tests.utils.scada_live_test_helper import ScadaLiveTest, fresh_buffer
+from tests.utils.channel_data import set_latest_read_time
 
 # One row per (Standby, ServiceMode) cell of the selection table.
 CELLS: dict[tuple[bool, str], Row] = {}
@@ -328,7 +329,7 @@ async def test_operating_status_follows_buffer_freshness(
         monkeypatch.setattr(scada, "_send_to", record)
         # No buffer temperature has been read: the startup status is blind.
         for name in dispatch_channels(scada.layout):
-            scada._data.latest_channel_unix_ms[name] = None
+            set_latest_read_time(scada._data, name, None)
         scada.send_startup_announcements()
         assert len(statuses) == 1
         assert statuses[0].ScadaBlind is True
@@ -345,7 +346,7 @@ async def test_operating_status_follows_buffer_freshness(
         assert len(statuses) == 2
         # The reading path finding the buffer stale re-reports blind.
         for name in dispatch_channels(scada.layout):
-            scada._data.latest_channel_unix_ms[name] = None
+            set_latest_read_time(scada._data, name, None)
         scada.note_reading_for_buffer_fresh()
         assert len(statuses) == 3
         assert_only_changed(

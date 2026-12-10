@@ -31,6 +31,7 @@ from actors.hydronic.shared import dispatch_channels
 from actors.scada import Scada
 from sema_to_dc import load_layout
 from tests.utils.played_plant import PlayedPlant
+from tests.utils.channel_data import set_latest_read_time
 
 
 def fixture_deed_path(layout: HydronicLayout) -> Optional[Path]:
@@ -120,7 +121,7 @@ def fresh_buffer(scada: Scada, for_s: int = 3600) -> None:
     channels = dispatch_channels(scada.layout)
     stamp = int((time.time() + for_s) * 1000)
     for name in channels:
-        scada._data.latest_channel_unix_ms[name] = stamp
+        set_latest_read_time(scada._data, name, stamp)
     scada.note_reading_for_buffer_fresh()  # as the reading path would
 
 
