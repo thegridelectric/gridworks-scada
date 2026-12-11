@@ -43,8 +43,6 @@ class LtnSettings(ScadaPathsSettings):
     c_to_f: bool = True
     save_events: bool = False
     dashboard: DashboardSettings = DashboardSettings()
-    fuel_substitution: bool = False
-    fuel_sub_usd_per_mwh: int = 490 # hack until we account for COP etc
     contract_rep_logging_level: int = logging.INFO
     flo_logging_level: int = logging.INFO
     flo_horizon_hours: int = 48

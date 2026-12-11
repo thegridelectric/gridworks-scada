@@ -1,10 +1,9 @@
 {
-  "TypeName": "gw.tou.tariff",
+  "TypeName": "tou.period.schedule",
   "Version": "000",
-  "Alias": "versant.a1.home.eco.bonus",
-  "DisplayName": "Home Eco Rate with Bonus Meter",
-  "TimezoneStr": "America/New_York",
-  "OnPeakWindows": [
+  "Period": "OnPeak",
+  "UtilityLabel": "Peak",
+  "Windows": [
     {
       "TypeName": "gw.tou.window",
       "Version": "000",

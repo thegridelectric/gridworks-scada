@@ -1,43 +1,13 @@
 """The LTN reads the store's tank count off the layout.lite it receives."""
+import json
+from pathlib import Path
+
 from gwsproto.data_classes.layout_lite_dc import LayoutLiteDc
-from gwsproto.named_types import LayoutLite, TouTariff
+from gwsproto.named_types import LayoutLite, ResidentialTouTariff
 
 
-TARIFF = {
-    "TypeName": "gw.tou.tariff",
-    "Version": "000",
-    "Alias": "versant.a1.home.eco.bonus",
-    "DisplayName": "Home Eco Rate with Bonus Meter",
-    "TimezoneStr": "America/New_York",
-    "OnPeakWindows": [
-        {
-            "TypeName": "gw.tou.window",
-            "Version": "000",
-            "Start": "07:00",
-            "End": "12:00",
-            "Days": [
-                "Monday",
-                "Tuesday",
-                "Wednesday",
-                "Thursday",
-                "Friday"
-            ]
-        },
-        {
-            "TypeName": "gw.tou.window",
-            "Version": "000",
-            "Start": "16:00",
-            "End": "20:00",
-            "Days": [
-                "Monday",
-                "Tuesday",
-                "Wednesday",
-                "Thursday",
-                "Friday"
-            ]
-        }
-    ]
-}
+CONFIG = Path(__file__).parent.parent / "config"
+TARIFF = json.loads((CONFIG / "gw.nolan.operational.params.json").read_text())["Tariff"]
 
 
 def node(name: str, actor_class: str) -> dict:
@@ -68,7 +38,7 @@ def test_layout_lite_dc_counts_store_tanks_from_sh_nodes() -> None:
         DataChannels=[],
         DerivedChannels=[],
         StateMachines=[],
-        Tariff=TouTariff.model_validate(TARIFF),
+        Tariff=ResidentialTouTariff.model_validate(TARIFF),
     )
     assert LayoutLiteDc(gt).total_store_tanks == 2
     assert LayoutLiteDc(gt.model_copy(update={"ShNodes": [gt.ShNodes[0]]})).total_store_tanks == 0

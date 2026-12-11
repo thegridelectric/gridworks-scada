@@ -1,5 +1,11 @@
+import json
+from pathlib import Path
+
 from gwsproto.named_types import LayoutLite
 from tests.named_types.sema_oracle import assert_refused
+
+CONFIG = Path(__file__).parent.parent / "config"
+VERSANT = json.loads((CONFIG / "gw.nolan.operational.params.json").read_text())["Tariff"]
 
 
 def layout_lite_dict() -> dict:
@@ -65,43 +71,9 @@ def layout_lite_dict() -> dict:
                 "Version": "004",
             }
         ],
-        "Tariff": {
-            "TypeName": "gw.tou.tariff",
-            "Version": "000",
-            "Alias": "versant.a1.home.eco.bonus",
-            "DisplayName": "Home Eco Rate with Bonus Meter",
-            "TimezoneStr": "America/New_York",
-            "OnPeakWindows": [
-                {
-                    "TypeName": "gw.tou.window",
-                    "Version": "000",
-                    "Start": "07:00",
-                    "End": "12:00",
-                    "Days": [
-                        "Monday",
-                        "Tuesday",
-                        "Wednesday",
-                        "Thursday",
-                        "Friday"
-                    ]
-                },
-                {
-                    "TypeName": "gw.tou.window",
-                    "Version": "000",
-                    "Start": "16:00",
-                    "End": "20:00",
-                    "Days": [
-                        "Monday",
-                        "Tuesday",
-                        "Wednesday",
-                        "Thursday",
-                        "Friday"
-                    ]
-                }
-            ]
-        },
+        "Tariff": VERSANT,
         "TypeName": "layout.lite",
-        "Version": "014",
+        "Version": "015",
     }
 
 

@@ -286,6 +286,13 @@ types:
       "000":
         summary: "- Initial version. Board-resident per-sensor GPIO component, the input sibling of gpio.relay.component.gt: required BoardComponentId (-> scada.board.component.gt), GpioName (-> the board record's NativeGpioInputs), SenseMode; binary 1/0 sense; no DeviceType (TypeName is the kind, the board component carries the board identity); no SendToDerived (derived routing is computed from DerivedChannel InputChannelNames); no ConfigList (channel binds via DataChannel, capture tuning in operational params). Replaces gw108.gpio.sensor.component.gt."
 
+  gregorian.holiday:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version: Name, and one of MonthDay (month.day) or Month (month.number) + Weekday (day.of.week) + Ordinal (month.weekday.ordinal). Axiom 1: exactly one rule form, the triple all or nothing."
+
   gw.boiler.backup:
     latest_version: "001"
     versioning_strategy: "literal"
@@ -451,13 +458,6 @@ types:
     versions:
       "000":
         summary: "Initial version."
-
-  gw.tou.tariff:
-    latest_version: "000"
-    versioning_strategy: "literal"
-    versions:
-      "000":
-        summary: "Initial version: Alias (left.right.dot), DisplayName, TimezoneStr (iana.timezone.str, the new format word replacing a bare string), OnPeakWindows (gw.tou.window list). Axiom 1: per-day window non-overlap (moved here from the two operational-params words)."
 
   gw.tou.window:
     latest_version: "000"
@@ -811,11 +811,11 @@ types:
           - CreatedMs: add (optional)
 
   layout.lite:
-    latest_version: "014"
+    latest_version: "015"
     versioning_strategy: "literal"
     versions:
-      "014":
-        summary: "- Tariff: add (gw.tou.tariff 000), the time-of-use tariff the home is billed on, as the running scada's operational params state it; a reader lays its on-peak windows over any time range without a hand-kept copy."
+      "015":
+        summary: "- Tariff: now residential.tou.tariff 000 in place of gw.tou.tariff 000, the full delivery tariff with its windows, seasons, prices and holidays, so a reader prices any hour from the projection alone."
 
   linear.one.dimensional.calibration:
     latest_version: "000"
@@ -911,6 +911,13 @@ types:
     versions:
       "004":
         summary: "- Axioms: reinstate ReportIdentityPropagation, ReportCreatedTimePropagation and ReportSourcePropagation"
+
+  residential.tou.tariff:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version: Alias, DisplayName, Utility (electric.utility), EffectiveDate (iso.date), SourceUrl (https.url), TimezoneStr, Seasons (tou.season list), Periods (tou.period.schedule list), DeliveryPrices (tou.delivery.price list), Holidays (gregorian.holiday list), HolidayObservance (holiday.observance), HolidayReadAs (day.of.week). Axioms 1-7: per-day window non-overlap; OffPeak has no windows; one entry per rung; seasons tile the leap year; prices complete; no duplicate holidays; Alias names the Utility."
 
   scada.board.component.gt:
     latest_version: "000"
@@ -1102,6 +1109,27 @@ types:
       "000":
         summary: "Initial Sema version"
 
+  tou.delivery.price:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version: Season (a tou.season Name), Period (tou.period), UsdPerMwh (positive.float)."
+
+  tou.period.schedule:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version: Period (tou.period), UtilityLabel, Windows (gw.tou.window list)."
+
+  tou.season:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version: Name, Start and End (month.day, inclusive)."
+
   web.server.component.gt:
     latest_version: "001"
     versioning_strategy: "literal"
@@ -1163,6 +1191,12 @@ enums:
   day.of.week:
     enum_type: "literal"
     note: "This enum is literal; version 000 is immutable and exclusive."
+    versions:
+      "000": {}
+
+  electric.utility:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
     versions:
       "000": {}
 
@@ -1395,6 +1429,12 @@ enums:
     versions:
       "000": {}
 
+  holiday.observance:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
+    versions:
+      "000": {}
+
   hp.boss.state:
     enum_type: "versioned"
     note: "This enum is versioned; new versions are additive only."
@@ -1607,6 +1647,12 @@ enums:
       "000": {}
 
   thermostat.kind:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
+    versions:
+      "000": {}
+
+  tou.period:
     enum_type: "versioned"
     note: "This enum is versioned; new versions are additive only."
     versions:

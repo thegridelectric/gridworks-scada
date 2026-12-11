@@ -21,7 +21,7 @@ from sema_snapshot.sema.types.house0_no_sieg_family_params import (
     House0NoSiegFamilyParams,
 )
 from sema_snapshot.sema.types.nolan_family_params import NolanFamilyParams
-from sema_snapshot.sema.types.tou_tariff import TouTariff
+from sema_snapshot.sema.types.residential_tou_tariff import ResidentialTouTariff
 from sema_snapshot.sema.types.zero_ten_power_on import ZeroTenPowerOn
 
 
@@ -48,7 +48,7 @@ class OperationalParams(SemaType):
     market_product_name: MarketProductName
     flo_tuning: FloTuningAlice | FloTuningBruce
     weather_bundle_name: LeftRightDot
-    tariff: TouTariff
+    tariff: ResidentialTouTariff
     type_name: Literal["gw.operational.params"] = "gw.operational.params"
     version: Literal["000"] = "000"
 

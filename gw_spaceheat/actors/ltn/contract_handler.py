@@ -3,7 +3,7 @@ import asyncio
 import json
 import random
 import time
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, tzinfo
 import uuid
 from pathlib import Path
 from typing import Optional, Callable
@@ -12,7 +12,6 @@ from gwproto import Message
 from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.data_classes.hydronic_layout import HydronicLayout
 from gwproactor.logger import LoggerOrAdapter
-from gwsproto.enums import MarketPriceUnit
 from gwsproto.enums import SlowDispatchContractStatus
 from gwsproto.named_types import ( 
     Bid, LatestPrice, SlowContractHeartbeat, SlowContractRejection, SlowDispatchContract, 
@@ -229,11 +228,6 @@ class LtnContractHandler:
         now = time.time()
         start_s = int(now - (now % 3600))
 
-        oil_boiler_on = False
-        if watthours > 0 and self.use_oil_as_fuel_substitute():
-            oil_boiler_on = True
-            watthours = 0
-
         duration_minutes=60
         avg_power_watts = int(watthours * (60/duration_minutes))
         contract = SlowDispatchContract(
@@ -241,7 +235,7 @@ class LtnContractHandler:
             StartS=start_s,
             DurationMinutes=duration_minutes,
             AvgPowerWatts=avg_power_watts,
-            OilBoilerOn=oil_boiler_on,
+            OilBoilerOn=False,
             ContractId=str(uuid.uuid4()),
         )
         
@@ -268,31 +262,6 @@ class LtnContractHandler:
                     Payload=self.latest_hb,
                 )
             )
-
-    def is_onpeak(self) -> bool:
-        time_now = datetime.now(self.timezone)
-        time_in_2min = time_now + timedelta(minutes=2)
-        peak_hours = [7,8,9,10,11] + [16,17,18,19]
-        if (time_now.hour in peak_hours or time_in_2min.hour in peak_hours) and time_now.weekday() < 5:
-            return True
-        else:
-            return False
-
-    def use_oil_as_fuel_substitute(self) -> bool:
-        if not self.is_onpeak():
-            return False
-        if self.latest_price is None:
-            return False
-        if self.latest_price.PriceUnit != MarketPriceUnit.USDPerMWh:
-            raise Exception(f"Stop being so parochial and assuming {MarketPriceUnit.USDPerMWh}")
-        price_usd_per_mwh = self.latest_price.PriceX1000 / 1000
-        self.logger.info(f"Latest price is ${price_usd_per_mwh}/MWh. Fuel sub threshold ${self.settings.fuel_sub_usd_per_mwh}/MWh")
-        if price_usd_per_mwh > self.settings.fuel_sub_usd_per_mwh and self.settings.fuel_substitution:
-            return True
-        elif not self.settings.fuel_substitution:
-            self.logger.info("fuel_substation variable set to False! ")
-            return False
-        return False
 
     async def contract_heartbeat_task(self):
         """Task that sends regular heartbeats while a contract is active"""

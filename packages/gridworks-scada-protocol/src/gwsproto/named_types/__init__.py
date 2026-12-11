@@ -57,6 +57,7 @@ from gwsproto.named_types.gpio_sensor_component_gt import (
 )
 from gwsproto.named_types.command_interface import CommandInterface
 from gwsproto.named_types.command_transition import CommandTransition
+from gwsproto.named_types.gregorian_holiday import GregorianHoliday
 from gwsproto.named_types.hack_oil_off import HackOilOff
 from gwsproto.named_types.hack_oil_on import HackOilOn
 from gwsproto.named_types.flo_tuning_alice import FloTuningAlice
@@ -174,7 +175,10 @@ from gwsproto.named_types.suit_up import SuitUp
 from gwsproto.named_types.synced_readings import SyncedReadings
 from gwsproto.named_types.ta_deed import TaDeed
 from gwsproto.named_types.tank_module_params import TankModuleParams
-from gwsproto.named_types.tou_tariff import TouTariff
+from gwsproto.named_types.residential_tou_tariff import ResidentialTouTariff
+from gwsproto.named_types.tou_delivery_price import TouDeliveryPrice
+from gwsproto.named_types.tou_period_schedule import TouPeriodSchedule
+from gwsproto.named_types.tou_season import TouSeason
 from gwsproto.named_types.tou_window import TouWindow
 from gwsproto.named_types.tank_temp_calibration import TankTempCalibration
 from gwsproto.named_types.tank_temp_calibration_map import TankTempCalibrationMap
@@ -255,6 +259,7 @@ __all__ = [
     "GpioSensorComponentGt",
     "CommandInterface",
     "CommandTransition",
+    "GregorianHoliday",
     "HackOilOff",
     "HackOilOn",
     "FloTuningAlice",
@@ -359,7 +364,10 @@ __all__ = [
     "TaDeed",
     "TankModuleParams",
     "TankTempCalibration",
-    "TouTariff",
+    "ResidentialTouTariff",
+    "TouDeliveryPrice",
+    "TouPeriodSchedule",
+    "TouSeason",
     "TouWindow",
     "TankTempCalibrationMap",
     "TicklistHall",

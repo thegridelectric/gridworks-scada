@@ -32,12 +32,26 @@ formats:
     status: "published"
     description: "Wall-clock time of day at minute resolution, 24-hour zero-padded HH:MM (00:00 through 23:59); timezone-free"
 
+  https.url:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/https.url"
+    created: "2026-12-01T13:45:00Z"
+    status: "published"
+    description: "A URL with the https scheme and no whitespace; shape only, nothing about reachability"
+
   iana.timezone.str:
     owner: gridworks-energy
     schema_url: "https://schemas.electricity.works/formats/iana.timezone.str"
     created: "2026-09-17T20:10:00Z"
     status: "published"
     description: "Shape of an IANA tz-database identifier: one to three slash-separated segments of letters, digits, underscore, plus, or minus (e.g. America/New_York, Etc/GMT+5, UTC); validates shape only, not membership in the current tz database"
+
+  iso.date:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/iso.date"
+    created: "2026-12-01T13:45:00Z"
+    status: "published"
+    description: "A Gregorian calendar date in ISO 8601 YYYY-MM-DD form; shape only, the day is not checked against the month"
 
   left.right.dot:
     owner: gridworks-energy
@@ -66,6 +80,27 @@ formats:
     created: "2024-12-05T19:25:00Z"
     status: "published"
     description: "Dot-separated identifier for a specific market slot: commodity class, a market-product name token, the market-maker alias, and a 10-digit Unix slot-start timestamp"
+
+  month.day:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/month.day"
+    created: "2026-12-01T13:45:00Z"
+    status: "published"
+    description: "A day of the Gregorian year as MM-DD, for a date that recurs every year; shape only"
+
+  month.number:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/month.number"
+    created: "2026-12-01T13:45:00Z"
+    status: "published"
+    description: "A month of the Gregorian year as an integer 1 (January) through 12 (December), validated non-coercively"
+
+  month.weekday.ordinal:
+    owner: gridworks-energy
+    schema_url: "https://schemas.electricity.works/formats/month.weekday.ordinal"
+    created: "2026-12-01T13:45:00Z"
+    status: "published"
+    description: "Which occurrence of a weekday in a month a rule names, integer 1 through 5; 1 to 4 count from the first, 5 is the last occurrence"
 
   non.empty.string:
     owner: gridworks-energy
@@ -218,6 +253,18 @@ enums:
     schema_url: "https://schemas.electricity.works/enums/day.of.week/000"
     created: "2026-08-12T22:15:00Z"
     status: "published"
+
+  electric.utility:
+    latest_version: "000"
+    owner: gridworks-energy
+    enum_type: "versioned"
+    description: "The electric distribution utility whose filed tariff a rate comes from; additive."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/enums/electric.utility/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
 
   five.v.boss.state:
     latest_version: "000"
@@ -656,6 +703,18 @@ enums:
     created: "2026-10-23T00:15:00Z"
     status: "published"
 
+  holiday.observance:
+    latest_version: "000"
+    owner: gridworks-energy
+    enum_type: "versioned"
+    description: "How a tariff moves a holiday that falls on a weekend day; each value names the mechanism; additive."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/enums/holiday.observance/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
+
   hp.boss.state:
     latest_version: "000"
     owner: gridworks-energy
@@ -1051,6 +1110,18 @@ enums:
         schema_url: "https://schemas.electricity.works/enums/thermostat.kind/000"
         created: "2026-08-11T15:55:00Z"
         status: "staging"
+
+  tou.period:
+    latest_version: "000"
+    owner: gridworks-energy
+    enum_type: "versioned"
+    description: "A rung of a time-of-use tariff's price ladder, from the cheapest hours (OffPeak) to the dearest (OnPeak); a utility's printed label maps to the rung it occupies; additive."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/enums/tou.period/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
 
   turn.5v.on.off:
     latest_version: "000"
@@ -1856,6 +1927,25 @@ types:
             - "pascal.case"
             - "uuid4.str"
 
+  gregorian.holiday:
+    latest_version: "000"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "A holiday as a date rule on the Gregorian calendar, named as the observing party prints it: a fixed MonthDay, or an ordinal Weekday of a Month (Ordinal 5 is the last)."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/types/gregorian.holiday/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
+        summary: "Initial version: Name, and one of MonthDay (month.day) or Month (month.number) + Weekday (day.of.week) + Ordinal (month.weekday.ordinal). Axiom 1: exactly one rule form, the triple all or nothing."
+        direct_dependencies:
+          structural:
+            - "day.of.week:000"
+            - "month.day"
+            - "month.number"
+            - "month.weekday.ordinal"
+
   gw.boiler.backup:
     latest_version: "001"
     owner: gridworks-energy
@@ -2280,7 +2370,7 @@ types:
     versions:
       "000":
         schema_url: "https://schemas.electricity.works/types/gw.operational.params/000"
-        created: "2026-11-24T15:20:00Z"
+        created: "2026-12-01T13:45:00Z"
         status: "staging"
         summary: "Initial version: the operator-set parameters of one house, applied by its scada and copied by its LTN into each flo.params request."
         direct_dependencies:
@@ -2295,13 +2385,13 @@ types:
             - "gw.market.product.name:001"
             - "gw.nolan.family.params:000"
             - "gw.standby.posture:000"
-            - "gw.tou.tariff:000"
             - "gw1.service.mode:000"
             - "heating.curve:000"
             - "left.right.dot"
             - "non.negative.int"
             - "positive.float"
             - "positive.int"
+            - "residential.tou.tariff:000"
             - "spaceheat.name"
             - "zero.ten.power.on:000"
           axiom:
@@ -2380,24 +2470,6 @@ types:
             - "left.right.dot"
             - "sema.version"
             - "spaceheat.name"
-
-  gw.tou.tariff:
-    latest_version: "000"
-    owner: gridworks-energy
-    versioning_strategy: "literal"
-    description: "A time-of-use tariff as the heating system sees it: Alias, DisplayName, TimezoneStr (iana.timezone.str) and the recurring on-peak windows; every other hour is off-peak."
-
-    versions:
-      "000":
-        schema_url: "https://schemas.electricity.works/types/gw.tou.tariff/000"
-        created: "2026-09-17T20:10:00Z"
-        status: "published"
-        summary: "Initial version: Alias (left.right.dot), DisplayName, TimezoneStr (iana.timezone.str, the new format word replacing a bare string), OnPeakWindows (gw.tou.window list). Axiom 1: per-day window non-overlap (moved here from the two operational-params words)."
-        direct_dependencies:
-          structural:
-            - "gw.tou.window:000"
-            - "iana.timezone.str"
-            - "left.right.dot"
 
   gw.tou.window:
     latest_version: "000"
@@ -3286,24 +3358,24 @@ types:
             - "price.component.name:000"
 
   layout.lite:
-    latest_version: "014"
+    latest_version: "015"
     owner: gridworks-energy
     versioning_strategy: "literal"
     description: "Runtime projection of the active SCADA context used to interpret reports, snapshots, and control-adjacent messages."
 
     versions:
-      "014":
-        schema_url: "https://schemas.electricity.works/types/layout.lite/014"
-        created: "2026-11-13T17:25:00Z"
+      "015":
+        schema_url: "https://schemas.electricity.works/types/layout.lite/015"
+        created: "2026-12-01T13:45:00Z"
         status: "published"
-        summary: "- Tariff: add (gw.tou.tariff 000), the time-of-use tariff the home is billed on, as the running scada's operational params state it; a reader lays its on-peak windows over any time range without a hand-kept copy."
+        summary: "- Tariff: now residential.tou.tariff 000 in place of gw.tou.tariff 000, the full delivery tariff with its windows, seasons, prices and holidays, so a reader prices any hour from the projection alone."
         direct_dependencies:
           structural:
             - "data.channel.gt:004"
             - "derived.channel.gt:003"
             - "gw.state.machine:000"
-            - "gw.tou.tariff:000"
             - "left.right.dot"
+            - "residential.tou.tariff:000"
             - "spaceheat.node.gt:303"
             - "utc.milliseconds"
             - "uuid4.str"
@@ -3554,6 +3626,34 @@ types:
             - "report:003"
             - "utc.milliseconds"
             - "uuid4.str"
+
+  residential.tou.tariff:
+    latest_version: "000"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "A residential time-of-use delivery tariff stated completely: utility and sheet revision, timezone, seasons, rungs with their windows and labels, delivery price per season and rung, holidays as date rules with the observance rule and the day a holiday is read as."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/types/residential.tou.tariff/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
+        summary: "Initial version: Alias, DisplayName, Utility (electric.utility), EffectiveDate (iso.date), SourceUrl (https.url), TimezoneStr, Seasons (tou.season list), Periods (tou.period.schedule list), DeliveryPrices (tou.delivery.price list), Holidays (gregorian.holiday list), HolidayObservance (holiday.observance), HolidayReadAs (day.of.week). Axioms 1-7: per-day window non-overlap; OffPeak has no windows; one entry per rung; seasons tile the leap year; prices complete; no duplicate holidays; Alias names the Utility."
+        direct_dependencies:
+          structural:
+            - "day.of.week:000"
+            - "electric.utility:000"
+            - "gregorian.holiday:000"
+            - "holiday.observance:000"
+            - "https.url"
+            - "iana.timezone.str"
+            - "iso.date"
+            - "left.right.dot"
+            - "tou.delivery.price:000"
+            - "tou.period.schedule:000"
+            - "tou.season:000"
+          axiom:
+            - "tou.period:000"
 
   scada.board.component.gt:
     latest_version: "000"
@@ -4037,6 +4137,56 @@ types:
             - "spaceheat.name"
             - "ticklist.reed:101"
             - "utc.milliseconds"
+
+  tou.delivery.price:
+    latest_version: "000"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "The total delivery price of one rung of a time-of-use tariff in one season, USD per MWh."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/types/tou.delivery.price/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
+        summary: "Initial version: Season (a tou.season Name), Period (tou.period), UsdPerMwh (positive.float)."
+        direct_dependencies:
+          structural:
+            - "positive.float"
+            - "tou.period:000"
+
+  tou.period.schedule:
+    latest_version: "000"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "The recurring windows of one rung (tou.period) of a time-of-use tariff, with the utility's own label for the rung; the off-peak rung has no windows."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/types/tou.period.schedule/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
+        summary: "Initial version: Period (tou.period), UtilityLabel, Windows (gw.tou.window list)."
+        direct_dependencies:
+          structural:
+            - "gw.tou.window:000"
+            - "tou.period:000"
+
+  tou.season:
+    latest_version: "000"
+    owner: gridworks-energy
+    versioning_strategy: "literal"
+    description: "One season of a time-of-use tariff: a Name and inclusive Start/End month-days, which may wrap the year end."
+
+    versions:
+      "000":
+        schema_url: "https://schemas.electricity.works/types/tou.season/000"
+        created: "2026-12-01T13:45:00Z"
+        status: "published"
+        summary: "Initial version: Name, Start and End (month.day, inclusive)."
+        direct_dependencies:
+          structural:
+            - "month.day"
 
   web.server.component.gt:
     latest_version: "001"

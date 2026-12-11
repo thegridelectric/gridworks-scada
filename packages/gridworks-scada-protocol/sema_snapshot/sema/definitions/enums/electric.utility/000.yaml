@@ -1,0 +1,23 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/enums/electric.utility/000"
+
+title: "electric.utility"
+type: "string"
+description: >
+  The electric distribution utility whose filed tariff a rate comes from.
+  Additive: a utility is appended when a house on its service appears.
+
+enum:
+  - "Unknown"
+  - "Versant"
+
+default: "Unknown"
+
+x-gridworks:
+  owner: "gridworks-energy"
+  version: "000"
+  value_descriptions:
+    "Unknown": >
+      The utility is not one this version names; drop, do not act.
+    "Versant": >
+      Versant Power, Bangor Hydro District, Maine.

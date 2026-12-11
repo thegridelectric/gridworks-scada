@@ -160,6 +160,66 @@ def is_int(v: int) -> int:
     return v
 
 
+HTTPS_URL_PATTERN = re.compile(r"^https://[^\s]+$")
+ISO_DATE_PATTERN = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+MONTH_DAY_PATTERN = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+
+
+def is_https_url(candidate: str) -> str:
+    """An https:// URL with no whitespace; shape only, nothing about reachability.
+
+    Raises:
+        ValueError: if candidate is not of https.url format
+    """
+    if not HTTPS_URL_PATTERN.fullmatch(candidate):
+        raise ValueError(f"<{candidate}>: Fails https.url format.")
+    return candidate
+
+
+def is_iso_date(candidate: str) -> str:
+    """A calendar date, YYYY-MM-DD.
+
+    Raises:
+        ValueError: if candidate is not of iso.date format
+    """
+    if not ISO_DATE_PATTERN.fullmatch(candidate):
+        raise ValueError(f"<{candidate}>: Fails iso.date format.")
+    return candidate
+
+
+def is_month_day(candidate: str) -> str:
+    """A day of the year, MM-DD.
+
+    Raises:
+        ValueError: if candidate is not of month.day format
+    """
+    if not MONTH_DAY_PATTERN.fullmatch(candidate):
+        raise ValueError(f"<{candidate}>: Fails month.day format.")
+    return candidate
+
+
+def is_month_number(candidate: int) -> int:
+    """A month of the year, 1 to 12.
+
+    Raises:
+        ValueError: if candidate is not of month.number format
+    """
+    if not isinstance(candidate, int) or isinstance(candidate, bool) or not 1 <= candidate <= 12:
+        raise ValueError(f"<{candidate}>: Fails month.number format.")
+    return candidate
+
+
+def is_month_weekday_ordinal(candidate: int) -> int:
+    """Which occurrence of a weekday in a month, 1 to 5; 5 is the last.
+
+    Raises:
+        ValueError: if candidate is not of month.weekday.ordinal format
+    """
+    if not isinstance(candidate, int) or isinstance(candidate, bool) or not 1 <= candidate <= 5:
+        raise ValueError(f"<{candidate}>: Fails month.weekday.ordinal format.")
+    return candidate
+
+
 def is_hh_mm(candidate: str) -> str:
     """Wall-clock time of day at minute resolution: 24-hour zero-padded
     "HH:MM" ("00:00" through "23:59"). Timezone-free.
@@ -375,8 +435,13 @@ GitCommit = Annotated[str, BeforeValidator(is_git_commit)]
 HandleName = Annotated[str, BeforeValidator(is_handle_name)]
 HexChar = Annotated[str, BeforeValidator(is_hex_char)]
 HhMm = Annotated[str, BeforeValidator(is_hh_mm)]
+HttpsUrl = Annotated[str, BeforeValidator(is_https_url)]
 IanaTimezoneStr = Annotated[str, BeforeValidator(is_iana_timezone_str)]
+IsoDate = Annotated[str, BeforeValidator(is_iso_date)]
 LeftRightDotStr = Annotated[str, BeforeValidator(is_left_right_dot)]
+MonthDay = Annotated[str, BeforeValidator(is_month_day)]
+MonthNumber = Annotated[int, BeforeValidator(is_month_number)]
+MonthWeekdayOrdinal = Annotated[int, BeforeValidator(is_month_weekday_ordinal)]
 NonEmptyString = Annotated[str, BeforeValidator(is_non_empty_string)]
 LowercaseTokenStr = Annotated[str, BeforeValidator(is_lowercase_token)]
 MarketSlotName = Annotated[str, BeforeValidator(is_market_slot_name)]

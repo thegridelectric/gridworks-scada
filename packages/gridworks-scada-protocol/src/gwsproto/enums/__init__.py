@@ -33,6 +33,9 @@ from gwsproto.enums.change_store_flow_relay import ChangeStoreFlowRelay
 from gwsproto.enums.change_valve_state import ChangeValveState
 from gwsproto.enums.change_zone_call_source import ChangeZoneCallSource
 from gwsproto.enums.day_of_week import DayOfWeek
+from gwsproto.enums.electric_utility import ElectricUtility
+from gwsproto.enums.holiday_observance import HolidayObservance
+from gwsproto.enums.tou_period import TouPeriod
 from gwsproto.enums.device_type import DeviceType
 from gwsproto.enums.dispatch_refusal_reason import DispatchRefusalReason
 from gwsproto.enums.flo_refusal_reason import FloRefusalReason
@@ -161,6 +164,9 @@ __all__ = [
     "ChangeValveState",
     "ChangeZoneCallSource",
     "DayOfWeek",
+    "ElectricUtility",
+    "HolidayObservance",
+    "TouPeriod",
     "DeviceType",
     "DispatchRefusalReason",
     "FloRefusalReason",

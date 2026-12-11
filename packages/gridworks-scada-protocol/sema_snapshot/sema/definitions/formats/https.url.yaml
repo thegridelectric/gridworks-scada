@@ -1,0 +1,23 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/formats/https.url"
+
+title: "https.url"
+description: >
+  A URL with the https scheme and no whitespace. Shape only: nothing about
+  whether the URL resolves or what it serves.
+
+type: string
+pattern: "^https://[^\\s]+$"
+
+examples:
+  - "https://www.versantpower.com/docs/tariffs.pdf"
+  - "https://schemas.electricity.works"
+
+counterexamples:
+  - "http://www.versantpower.com/docs/tariffs.pdf"
+  - "https://"
+  - "https://example.com/a b"
+  - "www.versantpower.com"
+
+x-gridworks:
+  owner: "gridworks-energy"

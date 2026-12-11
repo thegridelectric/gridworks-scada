@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-09T17:26:24Z'
+  generated_at: '2026-12-10T16:29:44Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
@@ -57,7 +57,6 @@ initial_targets:
 - gw.operational.params:000
 - gw.recorded.setpoints:000
 - gw.scada.commit:000
-- gw.tou.tariff:000
 - gw.tou.window:000
 - gw.water.store:000
 - gw.weather.channel.gt:002
@@ -106,7 +105,7 @@ initial_targets:
 - i2c.write.byte:000
 - i2c.write.reg:000
 - latest.price:001
-- layout.lite:014
+- layout.lite:015
 - linear.one.dimensional.calibration:000
 - machine.states:000
 - maker.api.attribute.gt:001
@@ -119,6 +118,7 @@ initial_targets:
 - relay.control.config:000
 - report:003
 - report.event:004
+- residential.tou.tariff:000
 - scada.board.component.gt:000
 - scada.control.capabilities:003
 - send.control.capabilities:000
@@ -241,8 +241,12 @@ worklist:
       path: definitions/formats/handle.name.yaml
     hh.mm:
       path: definitions/formats/hh.mm.yaml
+    https.url:
+      path: definitions/formats/https.url.yaml
     iana.timezone.str:
       path: definitions/formats/iana.timezone.str.yaml
+    iso.date:
+      path: definitions/formats/iso.date.yaml
     left.right.dot:
       path: definitions/formats/left.right.dot.yaml
     lowercase.token:
@@ -251,6 +255,12 @@ worklist:
       path: definitions/formats/mac.address.yaml
     market.slot.name:
       path: definitions/formats/market.slot.name.yaml
+    month.day:
+      path: definitions/formats/month.day.yaml
+    month.number:
+      path: definitions/formats/month.number.yaml
+    month.weekday.ordinal:
+      path: definitions/formats/month.weekday.ordinal.yaml
     non.empty.string:
       path: definitions/formats/non.empty.string.yaml
     non.negative.int:
@@ -299,6 +309,9 @@ worklist:
     day.of.week:
       '000':
         path: definitions/enums/day.of.week/000.yaml
+    electric.utility:
+      '000':
+        path: definitions/enums/electric.utility/000.yaml
     five.v.boss.state:
       '000':
         path: definitions/enums/five.v.boss.state/000.yaml
@@ -407,6 +420,9 @@ worklist:
     heat.pump.control:
       '000':
         path: definitions/enums/heat.pump.control/000.yaml
+    holiday.observance:
+      '000':
+        path: definitions/enums/holiday.observance/000.yaml
     hp.boss.state:
       '000':
         path: definitions/enums/hp.boss.state/000.yaml
@@ -512,6 +528,9 @@ worklist:
     thermostat.kind:
       '000':
         path: definitions/enums/thermostat.kind/000.yaml
+    tou.period:
+      '000':
+        path: definitions/enums/tou.period/000.yaml
     turn.5v.on.off:
       '000':
         path: definitions/enums/turn.5v.on.off/000.yaml
@@ -654,6 +673,9 @@ worklist:
     gpio.sensor.component.gt:
       '000':
         path: definitions/types/gpio.sensor.component.gt/000.yaml
+    gregorian.holiday:
+      '000':
+        path: definitions/types/gregorian.holiday/000.yaml
     gw.boiler.backup:
       '001':
         path: definitions/types/gw.boiler.backup/001.yaml
@@ -720,9 +742,6 @@ worklist:
     gw.state.machine:
       '000':
         path: definitions/types/gw.state.machine/000.yaml
-    gw.tou.tariff:
-      '000':
-        path: definitions/types/gw.tou.tariff/000.yaml
     gw.tou.window:
       '000':
         path: definitions/types/gw.tou.window/000.yaml
@@ -868,8 +887,8 @@ worklist:
       '001':
         path: definitions/types/latest.price/001.yaml
     layout.lite:
-      '014':
-        path: definitions/types/layout.lite/014.yaml
+      '015':
+        path: definitions/types/layout.lite/015.yaml
     linear.one.dimensional.calibration:
       '000':
         path: definitions/types/linear.one.dimensional.calibration/000.yaml
@@ -909,6 +928,9 @@ worklist:
     report.event:
       '004':
         path: definitions/types/report.event/004.yaml
+    residential.tou.tariff:
+      '000':
+        path: definitions/types/residential.tou.tariff/000.yaml
     scada.board.component.gt:
       '000':
         path: definitions/types/scada.board.component.gt/000.yaml
@@ -987,6 +1009,15 @@ worklist:
     ticklist.reed.report:
       '000':
         path: definitions/types/ticklist.reed.report/000.yaml
+    tou.delivery.price:
+      '000':
+        path: definitions/types/tou.delivery.price/000.yaml
+    tou.period.schedule:
+      '000':
+        path: definitions/types/tou.period.schedule/000.yaml
+    tou.season:
+      '000':
+        path: definitions/types/tou.season/000.yaml
     web.server.component.gt:
       '001':
         path: definitions/types/web.server.component.gt/001.yaml

@@ -13,7 +13,7 @@ from gwsproto.named_types.heating_curve import HeatingCurve
 from gwsproto.named_types.house0_family_params import House0FamilyParams
 from gwsproto.named_types.house0_no_sieg_family_params import House0NoSiegFamilyParams
 from gwsproto.named_types.nolan_family_params import NolanFamilyParams
-from gwsproto.named_types.tou_tariff import TouTariff
+from gwsproto.named_types.residential_tou_tariff import ResidentialTouTariff
 from gwsproto.named_types.zero_ten_power_on import ZeroTenPowerOn
 from gwsproto.property_format import LeftRightDotStr, SpaceheatName
 from gwsproto.type_helpers.gwsproto_sema_type import GwsprotoSemaType
@@ -48,7 +48,7 @@ class OperationalParams(GwsprotoSemaType):
         Field(discriminator="TypeName"),
     ]
     WeatherBundleName: LeftRightDotStr
-    Tariff: TouTariff
+    Tariff: ResidentialTouTariff
     TypeName: Literal["gw.operational.params"] = "gw.operational.params"
     Version: Literal["000"] = "000"
 
