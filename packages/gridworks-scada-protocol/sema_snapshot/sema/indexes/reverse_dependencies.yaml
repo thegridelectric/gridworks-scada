@@ -310,6 +310,7 @@ types:
   i2c.reg.address:
     '000':
       used_by:
+      - i2c.read.burst:000
       - i2c.read.reg:000
       - i2c.write.reg:001
   i2c.relay.capability:
@@ -664,9 +665,9 @@ enums:
       used_by:
       - i2c.mux:000
   i2c.operation:
-    '001':
+    '002':
       used_by:
-      - i2c.result:001
+      - i2c.result:002
   log.level:
     '000':
       used_by:
@@ -911,10 +912,11 @@ formats:
     - i2c.dac.capability:000
     - i2c.expander:000
     - i2c.mux:000
+    - i2c.read.burst:000
     - i2c.read.bytes:000
     - i2c.reg.address:000
     - i2c.relay.capability:000
-    - i2c.result:001
+    - i2c.result:002
     - i2c.thermistor.interface.capability:000
     - i2c.write.bit:000
     - i2c.write.byte:000
@@ -943,6 +945,7 @@ formats:
     - i2c.dac.output.component.gt:000
     - i2c.expander:000
     - i2c.mux:000
+    - i2c.read.burst:000
     - i2c.read.bytes:000
     - i2c.relay.capability:000
     - i2c.relay.component.gt:000
@@ -1002,6 +1005,7 @@ formats:
     - i2c.dac.capability:000
     - i2c.expander:000
     - i2c.mux:000
+    - i2c.read.burst:000
     - i2c.read.bytes:000
     - i2c.read.reg:000
     - i2c.relay.capability:000
@@ -1052,9 +1056,10 @@ formats:
     - gw1.hvac.zone:000
     - gw1.zone.call.circuit:000
     - i2c.read.bit:000
+    - i2c.read.burst:000
     - i2c.read.bytes:000
     - i2c.read.reg:000
-    - i2c.result:001
+    - i2c.result:002
     - i2c.thermistor.channel.config:000
     - i2c.write.bit:000
     - i2c.write.byte:000
@@ -1105,7 +1110,7 @@ formats:
     - gw.price.forecast:000
     - gw.scada.commit:000
     - gw.weather.forecast:002
-    - i2c.result:001
+    - i2c.result:002
     - latest.price:001
     - layout.lite:015
     - machine.states:000
@@ -1170,10 +1175,11 @@ formats:
     - hubitat.poller.gt:001
     - i2c.dac.output.component.gt:000
     - i2c.read.bit:000
+    - i2c.read.burst:000
     - i2c.read.bytes:000
     - i2c.read.reg:000
     - i2c.relay.component.gt:000
-    - i2c.result:001
+    - i2c.result:002
     - i2c.thermistor.reader.component.gt:000
     - i2c.write.bit:000
     - i2c.write.byte:000

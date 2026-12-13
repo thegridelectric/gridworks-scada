@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/enums/i2c.operation/001"
+$id: "https://schemas.electricity.works/enums/i2c.operation/002"
 
 title: "i2c.operation"
 type: "string"
@@ -13,12 +13,13 @@ enum:
   - "WriteReg"
   - "WriteByte"
   - "ReadBytes"
+  - "ReadBurst"
 
 default: "ReadBit"
 
 x-gridworks:
   owner: "gridworks-energy"
-  version: "001"
+  version: "002"
   value_descriptions:
     "ReadBit": >
       Read a single bit from a device register.
@@ -34,3 +35,6 @@ x-gridworks:
     "ReadBytes": >
       Receive a run of bytes from a device with no register addressing
       (e.g. a device whose read protocol is a bare sequential read).
+    "ReadBurst": >
+      Read one register a fixed number of times at a fixed interval inside
+      one message handling.

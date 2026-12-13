@@ -4,7 +4,7 @@ from sema_snapshot.sema.enums.gw_str_enum import SemaEnum
 
 
 class I2cOperation(SemaEnum):
-    """Sema: https://schemas.electricity.works/enums/i2c.operation/001"""
+    """Sema: https://schemas.electricity.works/enums/i2c.operation/002"""
 
     ReadBit = auto()
     WriteBit = auto()
@@ -12,6 +12,7 @@ class I2cOperation(SemaEnum):
     WriteReg = auto()
     WriteByte = auto()
     ReadBytes = auto()
+    ReadBurst = auto()
 
     @classmethod
     def default(cls) -> "I2cOperation":
@@ -27,4 +28,4 @@ class I2cOperation(SemaEnum):
 
     @classmethod
     def enum_version(cls) -> str:
-        return "001"
+        return "002"

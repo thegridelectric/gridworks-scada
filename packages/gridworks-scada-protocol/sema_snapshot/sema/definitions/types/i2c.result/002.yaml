@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/types/i2c.result/001"
+$id: "https://schemas.electricity.works/types/i2c.result/002"
 
 title: "i2c.result"
 type: object
@@ -14,7 +14,7 @@ properties:
       The name of the I²C bus actor that ran the operation.
 
   Operation:
-    $ref: "https://schemas.electricity.works/enums/i2c.operation/001"
+    $ref: "https://schemas.electricity.works/enums/i2c.operation/002"
     description: >
       The kind of operation this result reports.
 
@@ -33,6 +33,27 @@ properties:
       The bytes received, in wire order, for a ReadBytes operation; absent
       otherwise.
 
+  StartUnixMs:
+    $ref: "https://schemas.electricity.works/formats/utc.milliseconds"
+    description: >
+      The bus actor's clock at the first read of a ReadBurst operation.
+
+  OffsetsUs:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/formats/non.negative.int"
+    description: >
+      Microseconds from the first read of a ReadBurst operation to each
+      read, as timed on the host; positionally paired with Values.
+
+  Values:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/formats/non.negative.int"
+    description: >
+      The register words of a ReadBurst operation in the order read, each
+      an unsigned value of NumBytes bytes.
+
   Success:
     type: boolean
     description: >
@@ -43,10 +64,10 @@ properties:
     description: >
       The error detail when Success is false.
 
-  UnixTimeMs:
+  CreatedMs:
     $ref: "https://schemas.electricity.works/formats/utc.milliseconds"
     description: >
-      When the operation completed.
+      The bus actor's clock when the operation completed.
 
   TriggerId:
     $ref: "https://schemas.electricity.works/formats/uuid4.str"
@@ -57,13 +78,13 @@ properties:
     const: "i2c.result"
 
   Version:
-    const: "001"
+    const: "002"
 
 required:
   - Bus
   - Operation
   - Success
-  - UnixTimeMs
+  - CreatedMs
   - TriggerId
   - TypeName
   - Version
@@ -77,10 +98,10 @@ examples:
       "Operation": "ReadReg",
       "Value": 7,
       "Success": true,
-      "UnixTimeMs": 1700000000000,
+      "CreatedMs": 1700000000000,
       "TriggerId": "6f74e8b9-4fc9-4b95-bd6f-2c150662b40e",
       "TypeName": "i2c.result",
-      "Version": "001"
+      "Version": "002"
     }
   - |
     {
@@ -88,10 +109,23 @@ examples:
       "Operation": "ReadBytes",
       "Bytes": [64, 128, 0],
       "Success": true,
-      "UnixTimeMs": 1700000000000,
+      "CreatedMs": 1700000000000,
       "TriggerId": "0d3a5c2e-9a41-4a67-8f2e-5b1c9e7d4a10",
       "TypeName": "i2c.result",
-      "Version": "001"
+      "Version": "002"
+    }
+  - |
+    {
+      "Bus": "i2c-bus",
+      "Operation": "ReadBurst",
+      "StartUnixMs": 1700000000000,
+      "OffsetsUs": [0, 1170, 2331],
+      "Values": [32767, 32700, 32640],
+      "Success": true,
+      "CreatedMs": 1700000000003,
+      "TriggerId": "6f74e8b9-4fc9-4b95-bd6f-2c150662b40e",
+      "TypeName": "i2c.result",
+      "Version": "002"
     }
 
 x-gridworks:
@@ -101,6 +135,12 @@ x-gridworks:
       name: "ErrorIffFailure"
       statement: >
         Error SHALL be present and non-blank if and only if Success is false.
+    - number: 2
+      name: "BurstFields"
+      statement: >
+        a. StartUnixMs, OffsetsUs and Values SHALL all be present if and only
+        if Operation is ReadBurst and Success is true.
+        b. OffsetsUs and Values SHALL have the same length.
   extended_description: >
     Bus is the SpaceheatName of the I2cBus actor node that ran the operation
     within a GridWorks SCADA ShNode hierarchy. It corresponds to a bus declared

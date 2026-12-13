@@ -715,6 +715,13 @@ types:
       "000":
         summary: "Initial draft (Bus, Address, TriggerId)."
 
+  i2c.read.burst:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version (Bus, Address, NumBytes, Count, IntervalUs, TriggerId, optional MuxName and MuxChannel; axioms NumBytesRange, MuxPairing, BurstBound)."
+
   i2c.read.bytes:
     latest_version: "000"
     versioning_strategy: "literal"
@@ -751,11 +758,11 @@ types:
         summary: "- Initial version. Board-resident per-relay expander component: required BoardComponentId (-> scada.board.component.gt), RelayName (-> the board record's I2cRelays), ConfigList of exactly one relay.control.config; no DeviceType (TypeName is the kind, the board component carries the board identity)."
 
   i2c.result:
-    latest_version: "001"
+    latest_version: "002"
     versioning_strategy: "literal"
     versions:
-      "001":
-        summary: "Operation ref moves to i2c.operation/001; optional Bytes list for multi-byte (ReadBytes) results."
+      "002":
+        summary: "Operation ref moves to i2c.operation/002; optional StartUnixMs, OffsetsUs and Values for ReadBurst results (axiom 2 BurstFields); UnixTimeMs becomes CreatedMs."
 
   i2c.thermistor.channel.config:
     latest_version: "000"
@@ -1493,10 +1500,9 @@ enums:
     enum_type: "versioned"
     note: "This enum is versioned; new versions are additive only."
     versions:
-      "001":
+      "002":
         added_values:
-          - "WriteByte"
-          - "ReadBytes"
+          - "ReadBurst"
 
   log.level:
     enum_type: "literal"

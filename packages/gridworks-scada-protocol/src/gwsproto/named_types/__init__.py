@@ -86,6 +86,7 @@ from gwsproto.named_types.i2c_dac_capability import I2cDacCapability
 from gwsproto.named_types.i2c_dac_output_component_gt import I2cDacOutputComponentGt
 from gwsproto.named_types.i2c_mux import I2cMux
 from gwsproto.named_types.i2c_read_bit import I2cReadBit
+from gwsproto.named_types.i2c_read_burst import I2cReadBurst
 from gwsproto.named_types.i2c_read_bytes import I2cReadBytes
 from gwsproto.named_types.i2c_read_reg import I2cReadReg
 from gwsproto.named_types.i2c_reg_address import I2cRegAddress
@@ -288,6 +289,7 @@ __all__ = [
     "I2cDacOutputComponentGt",
     "I2cMux",
     "I2cReadBit",
+    "I2cReadBurst",
     "I2cReadBytes",
     "I2cReadReg",
     "I2cRegAddress",

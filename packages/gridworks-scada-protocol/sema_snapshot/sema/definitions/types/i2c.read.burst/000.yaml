@@ -1,0 +1,124 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/i2c.read.burst/000"
+
+title: "i2c.read.burst"
+type: object
+description: >
+  A request to read one register of a device on a named I²C bus a fixed
+  number of times at a fixed interval, inside one message handling, so that
+  no other operation on the bus falls between two reads. When the device
+  sits behind a mux, MuxName and MuxChannel name its branch and the bus
+  actor selects that channel before the first read. The result is an
+  i2c.result carrying the register words in order with the host-timed
+  offset of each read.
+
+properties:
+
+  Bus:
+    $ref: "https://schemas.electricity.works/formats/spaceheat.name"
+    description: >
+      The name of the I²C bus actor to route this operation through.
+
+  Address:
+    $ref: "https://schemas.electricity.works/types/i2c.reg.address/000"
+    description: >
+      The device address and the register read on each pass.
+
+  NumBytes:
+    $ref: "https://schemas.electricity.works/formats/positive.int"
+    description: >
+      Bytes read from the register on each pass, 1 or 2.
+
+  Count:
+    $ref: "https://schemas.electricity.works/formats/positive.int"
+    description: >
+      The number of reads in the burst.
+
+  IntervalUs:
+    $ref: "https://schemas.electricity.works/formats/positive.int"
+    description: >
+      The target spacing between the starts of consecutive reads, in
+      microseconds.
+
+  MuxName:
+    $ref: "https://schemas.electricity.works/formats/pascal.case"
+    description: >
+      The name of the board mux the device sits behind.
+
+  MuxChannel:
+    $ref: "https://schemas.electricity.works/formats/non.negative.int"
+    description: >
+      The downstream channel of that mux the device is reached through.
+
+  TriggerId:
+    $ref: "https://schemas.electricity.works/formats/uuid4.str"
+    description: >
+      Correlates this request with its i2c.result.
+
+  TypeName:
+    const: "i2c.read.burst"
+
+  Version:
+    const: "000"
+
+required:
+  - Bus
+  - Address
+  - NumBytes
+  - Count
+  - IntervalUs
+  - TriggerId
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "Bus": "i2c-bus",
+      "Address": {"I2cAddress": 72, "RegisterIndex": 0, "TypeName": "i2c.reg.address", "Version": "000"},
+      "NumBytes": 2,
+      "Count": 214,
+      "IntervalUs": 1163,
+      "TriggerId": "6f74e8b9-4fc9-4b95-bd6f-2c150662b40e",
+      "TypeName": "i2c.read.burst",
+      "Version": "000"
+    }
+  - |
+    {
+      "Bus": "i2c-bus",
+      "Address": {"I2cAddress": 72, "RegisterIndex": 0, "TypeName": "i2c.reg.address", "Version": "000"},
+      "NumBytes": 2,
+      "Count": 214,
+      "IntervalUs": 1163,
+      "MuxName": "DacMux",
+      "MuxChannel": 4,
+      "TriggerId": "6f74e8b9-4fc9-4b95-bd6f-2c150662b40e",
+      "TypeName": "i2c.read.burst",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"
+  axioms:
+    - number: 1
+      name: "NumBytesRange"
+      statement: >
+        NumBytes SHALL be 1 or 2.
+    - number: 2
+      name: "MuxPairing"
+      statement: >
+        MuxName and MuxChannel SHALL be both present or both absent.
+    - number: 3
+      name: "BurstBound"
+      statement: >
+        Count times IntervalUs SHALL be at most 250000, so that the bus is
+        held for no more than a quarter of a second.
+  extended_description: >
+    Bus is the SpaceheatName of the I2cBus actor node that owns and serializes
+    the targeted physical I²C bus within a GridWorks SCADA ShNode hierarchy. It
+    corresponds to a bus declared in the board's gw1.scada.device.type.gt
+    BusList. Every other operation on the bus waits for the burst, which is
+    why the burst is bounded; a longer capture is several bursts, each timed
+    from its own first read.
