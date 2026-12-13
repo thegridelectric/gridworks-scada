@@ -88,7 +88,6 @@ KNOWN_UNTESTED_AXIOMS: set[str] = {
     "i2c.dac.capability/000:1",
     "i2c.expander/000:1",
     "i2c.read.reg/000:1",
-    "i2c.result/001:1",
     "i2c.thermistor.reader.component.gt/000:1",
     "i2c.write.bit/000:1",
     "i2c.write.byte/000:1",

@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-13T00:49:02Z'
+  generated_at: '2026-12-13T22:28:11Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
@@ -92,12 +92,13 @@ initial_targets:
 - i2c.expander:000
 - i2c.mux:000
 - i2c.read.bit:000
+- i2c.read.burst:000
 - i2c.read.bytes:000
 - i2c.read.reg:000
 - i2c.reg.address:000
 - i2c.relay.capability:000
 - i2c.relay.component.gt:000
-- i2c.result:001
+- i2c.result:002
 - i2c.thermistor.channel.config:000
 - i2c.thermistor.interface.capability:000
 - i2c.thermistor.reader.component.gt:000
@@ -198,7 +199,7 @@ initial_targets:
 - i2c.dac.type:000
 - i2c.expander.type:000
 - i2c.mux.type:000
-- i2c.operation:001
+- i2c.operation:002
 - log.level:000
 - market.price.unit:000
 - market.quantity.unit:000
@@ -451,8 +452,8 @@ worklist:
       '000':
         path: definitions/enums/i2c.mux.type/000.yaml
     i2c.operation:
-      '001':
-        path: definitions/enums/i2c.operation/001.yaml
+      '002':
+        path: definitions/enums/i2c.operation/002.yaml
     log.level:
       '000':
         path: definitions/enums/log.level/000.yaml
@@ -847,6 +848,9 @@ worklist:
     i2c.read.bit:
       '000':
         path: definitions/types/i2c.read.bit/000.yaml
+    i2c.read.burst:
+      '000':
+        path: definitions/types/i2c.read.burst/000.yaml
     i2c.read.bytes:
       '000':
         path: definitions/types/i2c.read.bytes/000.yaml
@@ -863,8 +867,8 @@ worklist:
       '000':
         path: definitions/types/i2c.relay.component.gt/000.yaml
     i2c.result:
-      '001':
-        path: definitions/types/i2c.result/001.yaml
+      '002':
+        path: definitions/types/i2c.result/002.yaml
     i2c.thermistor.channel.config:
       '000':
         path: definitions/types/i2c.thermistor.channel.config/000.yaml

@@ -88,6 +88,7 @@ from sema_snapshot.sema.types.i2c_dac_output_component_gt import I2cDacOutputCom
 from sema_snapshot.sema.types.i2c_expander import I2cExpander
 from sema_snapshot.sema.types.i2c_mux import I2cMux
 from sema_snapshot.sema.types.i2c_read_bit import I2cReadBit
+from sema_snapshot.sema.types.i2c_read_burst import I2cReadBurst
 from sema_snapshot.sema.types.i2c_read_bytes import I2cReadBytes
 from sema_snapshot.sema.types.i2c_read_reg import I2cReadReg
 from sema_snapshot.sema.types.i2c_reg_address import I2cRegAddress
@@ -272,6 +273,7 @@ __all__ = [
     "I2cExpander",
     "I2cMux",
     "I2cReadBit",
+    "I2cReadBurst",
     "I2cReadBytes",
     "I2cReadReg",
     "I2cRegAddress",

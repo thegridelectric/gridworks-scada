@@ -14,6 +14,7 @@ from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.enums import ActorClass
 from gwsproto.named_types import (
     I2cReadBit,
+    I2cReadBurst,
     I2cReadBytes,
     I2cReadReg,
     I2cResult,
@@ -24,7 +25,9 @@ from gwsproto.named_types import (
 
 from plant import Send
 
-BusOp = I2cWriteBit | I2cReadBit | I2cWriteReg | I2cReadReg | I2cWriteByte | I2cReadBytes
+BusOp = (
+    I2cWriteBit | I2cReadBit | I2cWriteReg | I2cReadReg | I2cWriteByte | I2cReadBytes | I2cReadBurst
+)
 
 
 def the_bus_node(layout: HydronicLayout, for_node: str) -> ShNode:

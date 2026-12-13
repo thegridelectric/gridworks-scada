@@ -412,7 +412,7 @@ async def test_a_bus_result_with_no_value_is_a_failed_read(monkeypatch: pytest.M
         return I2cResult(
             Bus=drive.at.bus_node.name,
             Operation=I2cOperation.ReadBit,
-            UnixTimeMs=READ_MS,
+            CreatedMs=READ_MS,
             TriggerId=str(uuid.uuid4()),
             **fields,
         )

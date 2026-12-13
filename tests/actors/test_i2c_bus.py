@@ -11,12 +11,13 @@ from pathlib import Path
 import pytest
 
 from actors.i2c_bus import I2cBus
-from drivers import mcp4728
+from drivers import ads1115, mcp4728
 from drivers.sim_i2c import SimI2c
 from gwsproto.enums import I2cOperation
 from gwsproto.named_types import (
     I2cBitAddress,
     I2cReadBit,
+    I2cReadBurst,
     I2cReadBytes,
     I2cReadReg,
     I2cRegAddress,
@@ -418,3 +419,79 @@ def test_failed_select_is_the_ops_error(bus: I2cBus) -> None:
     _, reply = bus.sent[-1]
     assert not reply.Success and "select failed" in reply.Error
     assert sim.dacs[1].register[0] == [0, 0, 0]
+
+
+# ---- the burst read (OPS-703) ----
+
+ADC = 0x48  # the CT ADS1115 of the Rev C record, behind DacMux channel 4
+
+
+def burst(count: int = 5, interval_us: int = 1000, mux: str | None = MUX, channel: int | None = 4) -> I2cReadBurst:
+    return I2cReadBurst(
+        Bus=BUS_NAME,
+        Address=I2cRegAddress(I2cAddress=ADC, RegisterIndex=ads1115.CONVERSION_REG),
+        NumBytes=2,
+        Count=count,
+        IntervalUs=interval_us,
+        MuxName=mux,
+        MuxChannel=channel,
+        TriggerId=trigger(),
+    )
+
+
+def adc_sim(bus: I2cBus, codes: list[int]) -> SimI2c:
+    bus.i2c = SimI2c(mux_address=0x70, dac_address=0x60, dac_mux_channels=(1,), adc_addresses=(ADC,))
+    bus.i2c.adcs[ADC].codes = list(codes)
+    return bus.i2c
+
+
+def test_burst_reads_count_words_in_order_with_paced_offsets(bus: I2cBus) -> None:
+    """One message, Count reads of the conversion register: the words come
+    back in order, the offsets start at zero and climb by about IntervalUs,
+    and the mux channel was selected first."""
+    sim = adc_sim(bus, [32767, 32700, 32640, 32580, 32520])
+    bus.process_message(message(burst(count=5, interval_us=2000)))
+    _, reply = bus.sent[-1]
+    assert reply.Success and reply.Operation == I2cOperation.ReadBurst
+    assert reply.Values == [32767, 32700, 32640, 32580, 32520]
+    assert reply.OffsetsUs[0] < 200 and len(reply.OffsetsUs) == 5
+    assert all(b > a for a, b in zip(reply.OffsetsUs, reply.OffsetsUs[1:]))
+    assert reply.OffsetsUs[-1] >= 4 * 2000
+    assert reply.StartUnixMs is not None
+    assert sim.mux_select == 1 << 4
+
+
+def test_burst_on_the_root_bus_sends_no_select(bus: I2cBus) -> None:
+    sim = adc_sim(bus, [1, 2, 3])
+    bus.process_message(message(burst(count=3, mux=None, channel=None)))
+    _, reply = bus.sent[-1]
+    assert reply.Success and reply.Values == [1, 2, 3]
+    assert sim.mux_select == 0
+
+
+def test_burst_with_unknown_mux_is_refused_before_the_bus(bus: I2cBus) -> None:
+    sim = adc_sim(bus, [1, 2, 3])
+    bus.process_message(message(burst(count=3, mux="NoSuchMux")))
+    _, reply = bus.sent[-1]
+    assert not reply.Success and "NoSuchMux" in reply.Error
+    assert reply.Values is None and sim.adcs[ADC].codes == [1, 2, 3]
+
+
+def test_failed_burst_reports_the_read_and_no_samples(bus: I2cBus) -> None:
+    sim = adc_sim(bus, [1, 2, 3, 4])
+    sim.inject_fault(ADC, count=None)
+    bus.process_message(message(burst(count=4)))
+    _, reply = bus.sent[-1]
+    assert not reply.Success and "burst read 0 of 4" in reply.Error
+    assert reply.Values is None and reply.OffsetsUs is None and reply.StartUnixMs is None
+
+
+def test_a_dac_write_after_a_burst_reselects_its_own_channel(bus: I2cBus) -> None:
+    """The burst leaves channel 4 open; the next muxed DAC write selects
+    channel 1 for itself and reaches its DAC."""
+    sim = adc_sim(bus, [7, 7, 7])
+    bus.process_message(message(burst(count=3)))
+    bus.process_message(message(muxed_write(1, 0x0111)))
+    _, reply = bus.sent[-1]
+    assert reply.Success
+    assert sim.mux_select == 1 << 1 and sim.dacs[1].register[0] != [0, 0, 0]

@@ -186,6 +186,7 @@ types:
   i2c.expander: i2c.expander
   i2c.mux: i2c.mux
   i2c.read.bit: i2c.read.bit
+  i2c.read.burst: i2c.read.burst
   i2c.read.bytes: i2c.read.bytes
   i2c.read.reg: i2c.read.reg
   i2c.reg.address: i2c.reg.address

@@ -40,7 +40,6 @@ staging:
     - capture.tuning
     - change.valve.state
     - change.zone.call.source
-    - dac.output.config
     - device.component.gt
     - dfr.config
     - egauge.register.config
@@ -84,33 +83,15 @@ staging:
     - hubitat.component.gt
     - hubitat.poller.component.gt
     - hubitat.poller.gt
-    - i2c.adc.channel
-    - i2c.adc.type
-    - i2c.bus
-    - i2c.ct.interface.capability
-    - i2c.dac.capability
-    - i2c.dac.channel
-    - i2c.dac.output.component.gt
-    - i2c.dac.type
-    - i2c.expander
-    - i2c.expander.type
-    - i2c.mux
-    - i2c.mux.type
     - i2c.operation
-    - i2c.relay.capability
-    - i2c.relay.component.gt
+    - i2c.read.burst
     - i2c.result
-    - i2c.thermistor.channel.config
-    - i2c.thermistor.interface.capability
-    - i2c.thermistor.reader.component.gt
-    - i2c.write.byte
     - linear.one.dimensional.calibration
     - maker.api.attribute.gt
     - move.sieg.valve
     - pico.btu.meter.component.gt
     - pico.flow.module.component.gt
     - pico.tank.module.component.gt
-    - relay.control.config
     - scada.board.component.gt
     - setpoint.belief
     - setpoint.phase
@@ -319,6 +300,8 @@ initial_targets:
       versions: ["000"]
     i2c.read.bit:
       versions: ["000"]
+    i2c.read.burst:
+      versions: ["000"]
     i2c.read.bytes:
       versions: ["000"]
     i2c.read.reg:
@@ -330,7 +313,7 @@ initial_targets:
     i2c.relay.component.gt:
       versions: ["000"]
     i2c.result:
-      versions: ["001"]
+      versions: ["002"]
     i2c.thermistor.channel.config:
       versions: ["000"]
     i2c.thermistor.interface.capability:
@@ -523,7 +506,7 @@ initial_targets:
     i2c.mux.type:
       versions: ["000"]
     i2c.operation:
-      versions: ["001"]
+      versions: ["002"]
     log.level: {}
     market.price.unit:
       versions: ["000"]
