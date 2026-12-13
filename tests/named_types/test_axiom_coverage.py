@@ -92,8 +92,6 @@ KNOWN_UNTESTED_AXIOMS: set[str] = {
     "i2c.thermistor.reader.component.gt/000:1",
     "i2c.write.bit/000:1",
     "i2c.write.byte/000:1",
-    "i2c.write.reg/000:1",
-    "i2c.write.reg/000:2",
     "machine.states/000:1",
     "machine.states/000:2",
     "pico.flow.module.component.gt/001:1",

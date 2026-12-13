@@ -97,7 +97,6 @@ staging:
     - i2c.mux
     - i2c.mux.type
     - i2c.operation
-    - i2c.read.bytes
     - i2c.relay.capability
     - i2c.relay.component.gt
     - i2c.result
@@ -343,7 +342,7 @@ initial_targets:
     i2c.write.byte:
       versions: ["000"]
     i2c.write.reg:
-      versions: ["000"]
+      versions: ["001"]
     latest.price:
       versions: ["001"]
     layout.lite:

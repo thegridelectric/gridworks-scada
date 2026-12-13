@@ -16,9 +16,10 @@ from scada_app_interface import ScadaAppInterface
 from gwsproto.data_classes.components import I2cRelayComponent
 from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.enums import I2cExpanderType, I2cOperation, LogLevel
-from gwsproto.property_format import NonNegativeInt
+from gwsproto.property_format import NonNegativeInt, PascalCase
 from gwsproto.named_types import (
     Glitch,
+    I2cMux,
     I2cReadBit,
     I2cReadBytes,
     I2cReadReg,
@@ -102,6 +103,9 @@ class I2cBus(ShNodeActor):
             for address, expander_type in self._expander_types.items()
             if expander_type == I2cExpanderType.Tca9555
         )
+        # The board's muxes by name: a muxed op names its mux in the
+        # record's words and the actor opens the channel.
+        self._muxes: dict[PascalCase, I2cMux] = {m.MuxName: m for m in board.device_type.Muxes}
         self._guard_pending = False
         # Expander addresses with a requested reset check in flight; a
         # burst of failing relays on one expander produces one check.
@@ -300,11 +304,37 @@ class I2cBus(ShNodeActor):
             reply_to, cmd.Bus, cmd.TriggerId, I2cOperation.ReadBit, value, error
         )
 
+    def _select_mux(self, cmd: I2cWriteReg | I2cReadBytes) -> str | None:
+        """Open the mux channel a muxed op names, checked against the board
+        record first; None when the op is not muxed or the channel is open,
+        else the error. Nothing goes on the bus for a name or channel the
+        record does not have."""
+        if cmd.MuxName is None or cmd.MuxChannel is None:
+            return None
+        mux = self._muxes.get(cmd.MuxName)
+        if mux is None:
+            return (
+                f"mux {cmd.MuxName} is not on the board record "
+                f"(muxes: {sorted(self._muxes) or 'none'})"
+            )
+        if cmd.MuxChannel >= mux.Channels:
+            return (
+                f"mux {cmd.MuxName} channel {cmd.MuxChannel} is beyond its "
+                f"{mux.Channels} channels"
+            )
+        try:
+            self.i2c.write_byte(mux.I2cAddress, 1 << cmd.MuxChannel)
+        except Exception as e:
+            return f"mux {cmd.MuxName} select failed: {e}"
+        return None
+
     def _handle_write_reg(
         self, cmd: I2cWriteReg, reply_to: ShNode
     ) -> Result[bool, BaseException]:
         value: int | None = None
         error = self._op_error(cmd.Bus)
+        if error is None:
+            error = self._select_mux(cmd)
         if error is None:
             a = cmd.Address
             try:
@@ -386,6 +416,8 @@ class I2cBus(ShNodeActor):
     ) -> Result[bool, BaseException]:
         bytes_: list[int] | None = None
         error = self._op_error(cmd.Bus)
+        if error is None:
+            error = self._select_mux(cmd)
         if error is None:
             try:
                 bytes_ = self._receive_bytes(cmd.I2cAddress, cmd.NumBytes)

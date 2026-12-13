@@ -720,7 +720,7 @@ types:
     versioning_strategy: "literal"
     versions:
       "000":
-        summary: "Initial version (Bus, I2cAddress, NumBytes, TriggerId)."
+        summary: "Initial version (Bus, I2cAddress, NumBytes, TriggerId, optional MuxName and MuxChannel naming the mux branch the device sits behind; axiom 1 MuxPairing)."
 
   i2c.read.reg:
     latest_version: "000"
@@ -793,11 +793,11 @@ types:
         summary: "Initial version (Bus, I2cAddress, Value, TriggerId)."
 
   i2c.write.reg:
-    latest_version: "000"
+    latest_version: "001"
     versioning_strategy: "literal"
     versions:
-      "000":
-        summary: "Initial draft (Bus, Address, NumBytes, Value, TriggerId)."
+      "001":
+        summary: "Optional MuxName and MuxChannel name the mux branch the device sits behind; the bus actor selects the channel and writes inside one message handling (axiom 3 MuxPairing)."
 
   latest.price:
     latest_version: "001"

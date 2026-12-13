@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from sema_to_dc import SEMA_LAYOUT_BY_TYPENAME, check_tank_capture_deltas, decode_operational_params
+from sema_to_dc import (
+    SEMA_LAYOUT_BY_TYPENAME,
+    check_tank_capture_deltas,
+    check_zero_ten_power_on,
+    decode_operational_params,
+)
 
 CONFIG = Path(__file__).parent.parent / "config"
 PAIRS = [
@@ -56,3 +61,29 @@ def test_depths_disagreeing_refused(layout: str, ops: str) -> None:
     with pytest.raises(ValueError, match="tank1's temperature channels state different deltas"):
         check_tank_capture_deltas(word, decode_operational_params(ops_d))
 
+
+
+# --- the power-on list names the layout's 0-10 V outputs, no more, no fewer ---
+
+
+@pytest.mark.parametrize("layout, ops", PAIRS)
+def test_zero_ten_power_on_fixture_pairs_pass(layout: str, ops: str) -> None:
+    word, ops_d = pair(layout, ops)
+    check_zero_ten_power_on(word, decode_operational_params(ops_d))
+
+
+@pytest.mark.parametrize("layout, ops", PAIRS)
+def test_zero_ten_power_on_missing_output_refused(layout: str, ops: str) -> None:
+    word, ops_d = pair(layout, ops)
+    dropped = ops_d["ZeroTenPowerOnList"].pop()
+    with pytest.raises(ValueError, match=f"missing \\['{dropped['NodeName']}'\\]"):
+        check_zero_ten_power_on(word, decode_operational_params(ops_d))
+
+
+@pytest.mark.parametrize("layout, ops", PAIRS)
+def test_zero_ten_power_on_unknown_node_refused(layout: str, ops: str) -> None:
+    word, ops_d = pair(layout, ops)
+    extra = dict(ops_d["ZeroTenPowerOnList"][0], NodeName="dist-pump")
+    ops_d["ZeroTenPowerOnList"].append(extra)
+    with pytest.raises(ValueError, match="not in the layout \\['dist-pump'\\]"):
+        check_zero_ten_power_on(word, decode_operational_params(ops_d))

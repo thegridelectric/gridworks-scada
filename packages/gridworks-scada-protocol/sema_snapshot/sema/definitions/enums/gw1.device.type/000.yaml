@@ -66,7 +66,9 @@ x-gridworks:
       GridWorks SCADA GW108 board, rev C (2026-09-28). Valve 4 driven on native
       GPIO with its energized state sensed on a native input; eight thermistor
       inputs over two ADCs; the CT ADC behind the DAC mux. Category-level data
-      on its gw1.scada.device.type.gt record.
+      on its gw1.scada.device.type.gt record. The CT ADC shares I²C address
+      72 (0x48) with the second thermistor ADC on the root bus; it is declared
+      because it is on the board, and the scada does not read it.
     AbstractWebServer: An abstract (generic) web server — a service component, not a hardware make/model;
       defined by its component config. Replaces the UNKNOWNMAKE web-server hack.
     Gw108I2cRelay: >
