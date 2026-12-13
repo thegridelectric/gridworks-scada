@@ -30,6 +30,7 @@ from gwsproto.named_types import (
     House0NoSiegFamilyParams,
     House0Layout,
     House0NoSiegLayout,
+    I2cDacOutputComponentGt,
     NolanFamilyParams,
     NolanLayout,
     OperationalParams,
@@ -119,6 +120,26 @@ def zero_ten_power_on_volts_times_ten(ops: OperationalParams, node_name: str) ->
             return entry.PowerOnVoltsTimesTen
     raise ValueError(
         f"{ops.TypeName} carries no zero.ten.power.on entry for {node_name}"
+    )
+
+
+def check_zero_ten_power_on(word: SemaLayout, ops_word: OperationalParams) -> None:
+    """The ops word states a power-on level for each 0-10 V output the
+    layout drives from a board DAC, and for no other node. Raises naming the
+    nodes on one side only: a DAC-backed output boots only with its level,
+    and a level for a node the layout does not drive is a typo or a stale
+    entry."""
+    dac_components = {
+        c.ComponentId for c in word.Components if isinstance(c, I2cDacOutputComponentGt)
+    }
+    layout_outputs = {n.Name for n in word.ShNodes if n.ComponentId in dac_components}
+    listed = {entry.NodeName for entry in ops_word.ZeroTenPowerOnList}
+    if listed == layout_outputs:
+        return
+    raise ValueError(
+        "ZeroTenPowerOnList does not match the layout's 0-10 V outputs: "
+        f"missing {sorted(layout_outputs - listed)}, "
+        f"not in the layout {sorted(listed - layout_outputs)}. Scada will not start."
     )
 
 
@@ -326,6 +347,7 @@ def ops_and_sema_to_dc(
     check_hp_traits(word)
     check_backup_when_cold(word, ops_word)
     check_tank_capture_deltas(word, ops_word)
+    check_zero_ten_power_on(word, ops_word)
     return HydronicLayout.from_sema(
         word, capture_tuning=ops_word.CaptureTuningList, **load_kwargs
     )

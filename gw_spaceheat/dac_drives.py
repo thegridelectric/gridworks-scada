@@ -6,17 +6,16 @@ output's actor holds none of it.
 
 import asyncio
 import uuid
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 from gwsproto.data_classes.components import I2cDacOutputComponent
 from gwsproto.data_classes.hydronic_layout import HydronicLayout
 from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.enums import I2cDacChannel, I2cDacType
 from gwsproto.named_types import (
+    I2cDacCapability,
     I2cReadBytes,
     I2cRegAddress,
-    I2cResult,
-    I2cWriteByte,
     I2cWriteReg,
 )
 
@@ -24,6 +23,10 @@ from bus_talk import BusTalk, the_bus_node
 from drivers import gp8403, mcp4728
 from plant import Heard, LevelDrive, LevelSet, Prepared, Said, Send
 
+# The position of a channel letter in the chip's channel order. Each driver
+# module turns the position into its own wire form (the MCP4728 command
+# byte, the GP8403 output register); the letter is the board record's name
+# for it.
 CHANNEL_INDEX = {
     I2cDacChannel.A: 0,
     I2cDacChannel.B: 1,
@@ -66,16 +69,17 @@ def volts_times_ten_from_code(code: int, facts: DacFacts) -> int:
 
 
 class DacOutput(NamedTuple):
-    """Where one 0-10 V output sits on its board. Interior to the scada and
-    never serialised: no word carries a resolved DAC channel."""
+    """Where one 0-10 V output sits on its board: the bus actor, the board
+    record's DAC and the channel letter. Interior to the scada and never
+    serialised: no word carries a resolved DAC channel."""
 
     bus_node: ShNode
-    dac_address: int
-    dac_type: I2cDacType
-    channel: int
+    dac: I2cDacCapability
     channel_letter: I2cDacChannel
-    mux_address: Optional[int]
-    mux_channel: Optional[int]
+
+    @property
+    def channel(self) -> int:
+        return CHANNEL_INDEX[self.channel_letter]
 
 
 def resolve_dac_output(layout: HydronicLayout, node: ShNode) -> DacOutput:
@@ -85,7 +89,6 @@ def resolve_dac_output(layout: HydronicLayout, node: ShNode) -> DacOutput:
     component = node.component
     assert isinstance(component, I2cDacOutputComponent)
     config = component.gt.ConfigList[0]
-    channel = CHANNEL_INDEX[config.DacChannel]
     record = component.board_component.device_type
     dac = next((d for d in record.Dacs if d.DacName == component.gt.DacName), None)
     if dac is None:
@@ -93,25 +96,15 @@ def resolve_dac_output(layout: HydronicLayout, node: ShNode) -> DacOutput:
             f"{node.name}: board record {record.DeviceType} has no DAC "
             f"named {component.gt.DacName}"
         )
-    if channel >= dac.Channels:
+    if CHANNEL_INDEX[config.DacChannel] >= dac.Channels:
         raise ValueError(
             f"{node.name}: channel {config.DacChannel.value} is beyond the "
             f"{dac.Channels} channels of DAC {dac.DacName}"
         )
-    mux_address: Optional[int] = None
-    mux_channel: Optional[int] = None
-    if dac.MuxName is not None:
-        mux = next(m for m in record.Muxes if m.MuxName == dac.MuxName)
-        mux_address = mux.I2cAddress
-        mux_channel = dac.MuxChannel
     return DacOutput(
         bus_node=the_bus_node(layout, node.name),
-        dac_address=dac.I2cAddress,
-        dac_type=dac.DacType,
-        channel=channel,
+        dac=dac,
         channel_letter=config.DacChannel,
-        mux_address=mux_address,
-        mux_channel=mux_channel,
     )
 
 
@@ -125,7 +118,7 @@ class I2cDacDrive(LevelDrive):
 
     def __init__(self, at: DacOutput) -> None:
         self.at = at
-        self.facts = DAC_FACTS[at.dac_type]
+        self.facts = DAC_FACTS[at.dac.DacType]
         self.bus = BusTalk(at.bus_node)
 
     def attach(self, send: Send) -> None:
@@ -137,30 +130,17 @@ class I2cDacDrive(LevelDrive):
     def code(self, level: int) -> int:
         return code_from_volts_times_ten(level, self.facts)
 
-    async def muxed_op(self, payload: I2cWriteReg | I2cReadBytes) -> I2cResult | None:
-        """Select this DAC's mux channel (when muxed), then run the op."""
-        if self.at.mux_address is not None and self.at.mux_channel is not None:
-            select = await self.bus.op(
-                I2cWriteByte(
-                    Bus=self.at.bus_node.name,
-                    I2cAddress=self.at.mux_address,
-                    Value=1 << self.at.mux_channel,
-                    TriggerId=str(uuid.uuid4()),
-                )
-            )
-            if select is None or not select.Success:
-                return select
-        return await self.bus.op(payload)
-
     async def write_register(self, register: int, first: int, second: int) -> tuple[bool, str]:
         """One two-byte write to a register of this DAC, `first` then
         `second` on the wire. (ok, detail)."""
-        result = await self.muxed_op(
+        result = await self.bus.op(
             I2cWriteReg(
                 Bus=self.at.bus_node.name,
-                Address=I2cRegAddress(I2cAddress=self.at.dac_address, RegisterIndex=register),
+                Address=I2cRegAddress(I2cAddress=self.at.dac.I2cAddress, RegisterIndex=register),
                 NumBytes=2,
                 Value=(first << 8) | second,
+                MuxName=self.at.dac.MuxName,
+                MuxChannel=self.at.dac.MuxChannel,
                 TriggerId=str(uuid.uuid4()),
             )
         )
@@ -194,7 +174,7 @@ class I2cDacDrive(LevelDrive):
         stored power-on value."""
         code = self.code(level)
         held = volts_times_ten_from_code(code, self.facts)
-        if self.at.dac_type == I2cDacType.Mcp4728:
+        if self.at.dac.DacType == I2cDacType.Mcp4728:
             ok, detail = await self.write_code(code, mcp4728.MULTI_WRITE_BASE)
         else:
             ok, detail = await self.write_output(code)
@@ -204,7 +184,7 @@ class I2cDacDrive(LevelDrive):
         return LevelSet(held, ())
 
     async def prepare(self, power_on_level: int) -> Prepared:
-        if self.at.dac_type == I2cDacType.Mcp4728:
+        if self.at.dac.DacType == I2cDacType.Mcp4728:
             return await self.verify_eeprom(self.code(power_on_level))
         return await self.set_range()
 
@@ -222,11 +202,13 @@ class I2cDacDrive(LevelDrive):
         """Whether the channel's EEPROM differs from the power-on code (and
         the driver's reference and gain), or (None, detail) when the read
         itself failed."""
-        result = await self.muxed_op(
+        result = await self.bus.op(
             I2cReadBytes(
                 Bus=self.at.bus_node.name,
-                I2cAddress=self.at.dac_address,
+                I2cAddress=self.at.dac.I2cAddress,
                 NumBytes=mcp4728.READ_LEN,
+                MuxName=self.at.dac.MuxName,
+                MuxChannel=self.at.dac.MuxChannel,
                 TriggerId=str(uuid.uuid4()),
             )
         )

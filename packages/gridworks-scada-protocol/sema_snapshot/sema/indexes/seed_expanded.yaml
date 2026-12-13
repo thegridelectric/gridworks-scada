@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-10T16:29:44Z'
+  generated_at: '2026-12-12T21:02:27Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
@@ -103,7 +103,7 @@ initial_targets:
 - i2c.thermistor.reader.component.gt:000
 - i2c.write.bit:000
 - i2c.write.byte:000
-- i2c.write.reg:000
+- i2c.write.reg:001
 - latest.price:001
 - layout.lite:015
 - linear.one.dimensional.calibration:000
@@ -881,8 +881,8 @@ worklist:
       '000':
         path: definitions/types/i2c.write.byte/000.yaml
     i2c.write.reg:
-      '000':
-        path: definitions/types/i2c.write.reg/000.yaml
+      '001':
+        path: definitions/types/i2c.write.reg/001.yaml
     latest.price:
       '001':
         path: definitions/types/latest.price/001.yaml

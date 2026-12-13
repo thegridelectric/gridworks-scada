@@ -7,7 +7,9 @@ description: >
   A request to receive a run of bytes from a device on a named I²C bus with
   no register addressing — the wire form is a bare sequential read from the
   device address (e.g. a device whose read protocol returns its full
-  register file without a register pointer).
+  register file without a register pointer). When the device sits behind a
+  mux, MuxName and MuxChannel name its branch and the bus actor selects that
+  channel and reads inside one message handling.
 
 properties:
 
@@ -25,6 +27,16 @@ properties:
     $ref: "https://schemas.electricity.works/formats/positive.int"
     description: >
       Number of bytes to receive.
+
+  MuxName:
+    $ref: "https://schemas.electricity.works/formats/pascal.case"
+    description: >
+      The name of the board mux the device sits behind.
+
+  MuxChannel:
+    $ref: "https://schemas.electricity.works/formats/non.negative.int"
+    description: >
+      The downstream channel of that mux the device is reached through.
 
   TriggerId:
     $ref: "https://schemas.electricity.works/formats/uuid4.str"
@@ -57,9 +69,25 @@ examples:
       "TypeName": "i2c.read.bytes",
       "Version": "000"
     }
+  - |
+    {
+      "Bus": "scada",
+      "I2cAddress": 96,
+      "NumBytes": 24,
+      "MuxName": "DacMux",
+      "MuxChannel": 2,
+      "TriggerId": "6f74e8b9-4fc9-4b95-bd6f-2c150662b40e",
+      "TypeName": "i2c.read.bytes",
+      "Version": "000"
+    }
 
 x-gridworks:
   owner: "gridworks-energy"
+  axioms:
+    - number: 1
+      name: "MuxPairing"
+      statement: >
+        MuxName and MuxChannel SHALL be both present or both absent.
   extended_description: >
     Bus is the SpaceheatName of the I2cBus actor node that owns and serializes
     the targeted physical I²C bus within a GridWorks SCADA ShNode hierarchy. It

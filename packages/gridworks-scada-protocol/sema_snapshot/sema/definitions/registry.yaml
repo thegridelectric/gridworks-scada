@@ -1,6 +1,6 @@
 metadata:
   registry_version: "1.0"
-  last_updated: "2026-12-09T22:00:00Z"
+  last_updated: "2026-12-12T20:55:00Z"
   maintainer: "gridworks-energy"
 
 formats:
@@ -3117,12 +3117,13 @@ types:
     versions:
       "000":
         schema_url: "https://schemas.electricity.works/types/i2c.read.bytes/000"
-        created: "2026-08-12T16:50:00Z"
-        status: "staging"
-        summary: "Initial version (Bus, I2cAddress, NumBytes, TriggerId)."
+        created: "2026-12-12T20:55:00Z"
+        status: "published"
+        summary: "Initial version (Bus, I2cAddress, NumBytes, TriggerId, optional MuxName and MuxChannel naming the mux branch the device sits behind; axiom 1 MuxPairing)."
         direct_dependencies:
           structural:
             - "non.negative.int"
+            - "pascal.case"
             - "positive.int"
             - "spaceheat.name"
             - "uuid4.str"
@@ -3315,21 +3316,22 @@ types:
             - "uuid4.str"
 
   i2c.write.reg:
-    latest_version: "000"
+    latest_version: "001"
     owner: gridworks-energy
     versioning_strategy: "literal"
     description: "A request to write a 1- or 2-byte register to a device on a named I²C bus."
 
     versions:
-      "000":
-        schema_url: "https://schemas.electricity.works/types/i2c.write.reg/000"
-        created: "2026-06-22T16:35:00Z"
+      "001":
+        schema_url: "https://schemas.electricity.works/types/i2c.write.reg/001"
+        created: "2026-12-12T20:55:00Z"
         status: "published"
-        summary: "Initial draft (Bus, Address, NumBytes, Value, TriggerId)."
+        summary: "Optional MuxName and MuxChannel name the mux branch the device sits behind; the bus actor selects the channel and writes inside one message handling (axiom 3 MuxPairing)."
         direct_dependencies:
           structural:
             - "i2c.reg.address:000"
             - "non.negative.int"
+            - "pascal.case"
             - "positive.int"
             - "spaceheat.name"
             - "uuid4.str"

@@ -37,17 +37,19 @@ from dac_drives import (
     code_from_volts_times_ten,
     volts_times_ten_from_code,
 )
-from drivers import gp8403
+from drivers import gp8403, mcp4728
 from gwproto.message import Message
-from gwsproto.enums import I2cDacType, I2cOperation
+from gwsproto.enums import I2cDacChannel, I2cDacType, I2cOperation
 from gwsproto.named_types import (
     ActuatorsReady,
     AnalogDispatch,
+    I2cRegAddress,
     I2cResult,
+    I2cWriteByte,
     I2cWriteReg,
     SingleReading,
 )
-from plant import LevelDrive, LevelSet, Prepared
+from plant import Heard, LevelDrive, LevelSet, Prepared
 from scada_app import ScadaApp
 from tests.utils.on_bus import outputer_on_bus
 
@@ -55,6 +57,7 @@ CONFIG = Path(__file__).parent.parent / "config"
 NODE = "secondary-010v"
 BUS_NAME = "i2c-bus"
 MUX_ADDRESS = 0x70
+MUX_NAME = "DacMux"
 DAC_ADDRESS = 0x60
 DAC2_MUX_CHANNEL = 2
 CHANNEL_C = 2
@@ -141,9 +144,9 @@ def test_registered_actor_instantiates(rig) -> None:
 def test_resolves_from_board_record(rig) -> None:
     out, _, _ = rig
     at = out.drive.at
-    assert at.dac_address == DAC_ADDRESS
-    assert at.mux_address == MUX_ADDRESS
-    assert at.mux_channel == DAC2_MUX_CHANNEL
+    assert at.dac.I2cAddress == DAC_ADDRESS
+    assert at.dac.MuxName == MUX_NAME
+    assert at.dac.MuxChannel == DAC2_MUX_CHANNEL
     assert at.channel == CHANNEL_C
     assert out.power_on_level == C_VOLTS_TIMES_TEN
     assert out.target_level == C_VOLTS_TIMES_TEN
@@ -205,6 +208,47 @@ def test_dispatch_sets_level_and_heartbeat_holds_it(rig) -> None:
     dac.power_on_reset()
     asyncio.run(out.assert_target())
     assert dac.register[CHANNEL_C] == [DISPATCH_RAW, 1, 0]
+
+
+def test_two_drives_on_different_mux_channels_cannot_cross(rig) -> None:
+    """The bug and the fix. Sent as the old client sent it, select 1, select
+    2, write to 0x60, the write meant for DAC 1 reaches DAC 2. Sent as muxed
+    ops, the outputer's drive on channel 2 and a second drive on channel 1
+    each reach their own chip whatever the order."""
+    out, bus, _ = rig
+    dac1, dac2 = bus.i2c.dacs[1], bus.i2c.dacs[DAC2_MUX_CHANNEL]
+
+    def to_bus(payload) -> None:
+        bus.process_message(Message(Src=NODE, Dst=BUS_NAME, Payload=payload))
+
+    for channel in (1, DAC2_MUX_CHANNEL):
+        to_bus(I2cWriteByte(Bus=BUS_NAME, I2cAddress=MUX_ADDRESS, Value=1 << channel, TriggerId=str(uuid.uuid4())))
+    to_bus(
+        I2cWriteReg(
+            Bus=BUS_NAME,
+            Address=I2cRegAddress(I2cAddress=DAC_ADDRESS, RegisterIndex=mcp4728.command(mcp4728.MULTI_WRITE_BASE, 0)),
+            NumBytes=2,
+            Value=0x0111,
+            TriggerId=str(uuid.uuid4()),
+        )
+    )
+    assert dac1.register[0] == [0, 0, 0]
+    assert dac2.register[0] != [0, 0, 0]
+
+    dac1_record = next(d for d in bus.layout.scada_board().device_type.Dacs if d.MuxChannel == 1)
+    drive1 = I2cDacDrive(out.drive.at._replace(dac=dac1_record, channel_letter=I2cDacChannel.A))
+    drive1.attach(out._send_to)
+    bus._send_to_outputer = bus._send_to
+    bus._send_to = lambda dst, payload, src=None: (
+        None if drive1.hears(payload) is Heard.Taken else bus._send_to_outputer(dst, payload, src)
+    )
+    dac1.power_on_reset()
+    dac2.power_on_reset()
+    asyncio.run(drive1.set(10))
+    asyncio.run(out.drive.set(DISPATCH_VOLTS_TIMES_TEN))
+    assert dac1.register[0][0] == code_from_volts_times_ten(10, DAC_FACTS[out.drive.at.dac.DacType])
+    assert dac2.register[CHANNEL_C][0] == DISPATCH_RAW
+    assert dac1.register[CHANNEL_C] == [0, 0, 0] and dac2.register[0] == [0, 0, 0]
 
 
 def test_dispatch_out_of_range_is_ignored(rig) -> None:
@@ -273,10 +317,10 @@ def test_every_house0_output_resolves_against_the_krida_record(pair: str) -> Non
         at = drive.at
         assert out.dac is app.hardware_layout.node(name).component
         assert out.dac.board_component is app.hardware_layout.scada_board()
-        assert at.dac_type == chip
-        assert at.dac_address == address
+        assert at.dac.DacType == chip
+        assert at.dac.I2cAddress == address
         assert at.channel == channel
-        assert at.mux_address is None and at.mux_channel is None
+        assert at.dac.MuxName is None and at.dac.MuxChannel is None
         assert at.bus_node.name == BUS_NAME
         assert out.config.ChannelName == name
         level = HOUSE0_POWER_ON[name]
@@ -452,7 +496,7 @@ def test_verify_reads_the_bench_chip_bytes(rig) -> None:
             TriggerId=payload.TriggerId,
         )
 
-    out.drive.muxed_op = chip_read
+    out.drive.bus.op = chip_read
     mismatch, detail = asyncio.run(out.drive.read_eeprom_mismatch(C_RAW))
     assert mismatch is True
     assert detail == f"EEPROM (code, vref, gain) read (3020, 1, 0), ops ({C_RAW}, 1, 0)"
@@ -504,9 +548,9 @@ def test_a_board_that_is_not_simulated_has_its_dac_behind_each_output(tmp_path: 
     drive = ScadaApp(app_settings=settings).plant.device(NODE, LevelDrive)
 
     assert isinstance(drive, I2cDacDrive)
-    assert (drive.at.dac_address, drive.at.mux_address, drive.at.channel) == (
+    assert (drive.at.dac.I2cAddress, drive.at.dac.MuxName, drive.at.channel) == (
         DAC_ADDRESS,
-        MUX_ADDRESS,
+        MUX_NAME,
         CHANNEL_C,
     )
 
