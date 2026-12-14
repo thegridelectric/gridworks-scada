@@ -586,6 +586,43 @@ def test_rwt_f_follows_a_changed_window(app: ScadaApp, monkeypatch: pytest.Monke
     assert actor.rwt_f(150.0) == 140.0
 
 
+def test_an_energy_pass_asks_the_tariff_once(app: ScadaApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A layer loop calls rwt_f a few hundred times and every call shares
+    one required supply temperature, so the pass walks the forecast through
+    the tariff schedule once: the walk is the whole cost of a call, and a
+    pass that repeats it per call runs on the event loop long enough on a
+    Pi to miss the systemd watchdog. The hoisted pass gives the same energy
+    as one that recomputes per call."""
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    hot_tanks(actor)
+    now = pin_clock(monkeypatch, actor, 21, 1)
+    hold_forecast(actor, a_day_of_distinct_loads(actor, now.timestamp()))
+    actor.weather_forecast = a_weather_forecast(actor, now.timestamp())
+    evaluations = 0
+    real_required_swt_f = actor.required_swt_f
+
+    def counted(forecast: HeatingForecast | None = None) -> float:
+        nonlocal evaluations
+        evaluations += 1
+        return real_required_swt_f(forecast)
+
+    monkeypatch.setattr(actor, "required_swt_f", counted)
+    required_wh = actor.compute_required_energy_wh()
+    assert evaluations == 1
+    usable_wh = actor.compute_usable_energy_wh()
+    assert evaluations == 2
+    assert required_wh is not None and usable_wh is not None and usable_wh > 0
+
+    real_rwt_f = actor.rwt_f
+    monkeypatch.setattr(
+        actor, "rwt_f",
+        lambda swt_f, forecast=None, required_swt=None: real_rwt_f(swt_f, forecast),
+    )
+    assert actor.compute_required_energy_wh() == required_wh
+    assert actor.compute_usable_energy_wh() == usable_wh
+
+
 @pytest.mark.asyncio
 async def test_a_forecast_filled_for_want_of_a_wind_series_raises_a_warning_glitch(sim_weather_app: ScadaApp) -> None:
     """The weather source answers a seasonal fill and names the wind series
