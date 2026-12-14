@@ -68,6 +68,7 @@ staging:
     - gw.refrigerant.cycle
     - gw.water.store
     - gw.zone.emitter.type
+    - gw1.actor.class
     - gw1.device.type
     - gw1.hvac.zone
     - gw1.scada.device.type.gt
@@ -83,16 +84,21 @@ staging:
     - hubitat.component.gt
     - hubitat.poller.component.gt
     - hubitat.poller.gt
+    - i2c.ct.channel.config
+    - i2c.ct.reader.component.gt
     - i2c.operation
     - i2c.read.burst
     - i2c.result
+    - layout.lite
     - linear.one.dimensional.calibration
     - maker.api.attribute.gt
     - move.sieg.valve
+    - new.command.tree
     - pico.btu.meter.component.gt
     - pico.flow.module.component.gt
     - pico.tank.module.component.gt
     - scada.board.component.gt
+    - scada.control.capabilities
     - setpoint.belief
     - setpoint.phase
     - sieg.loop.strategy
@@ -102,6 +108,7 @@ staging:
     - sim.plant.actuation
     - sim.plant.flux
     - sim.sensor.component.gt
+    - spaceheat.node.gt
     - thermistor.data.method
     - thermostat.kind
     - web.server.component.gt
@@ -329,7 +336,7 @@ initial_targets:
     latest.price:
       versions: ["001"]
     layout.lite:
-      versions: ["015"]
+      versions: ["016"]
     linear.one.dimensional.calibration:
       versions: ["000"]
     machine.states:
@@ -337,7 +344,7 @@ initial_targets:
     maker.api.attribute.gt:
       versions: ["001"]
     new.command.tree:
-      versions: ["003"]
+      versions: ["004"]
     pico.btu.meter.component.gt:
       versions: ["000"]
     pico.flow.module.component.gt:
@@ -359,7 +366,7 @@ initial_targets:
     scada.board.component.gt:
       versions: ["000"]
     scada.control.capabilities:
-      versions: ["003"]
+      versions: ["004"]
     send.control.capabilities:
       versions: ["000"]
     send.layout:
@@ -391,7 +398,7 @@ initial_targets:
     snapshot.spaceheat:
       versions: ["003"]
     spaceheat.node.gt:
-      versions: ["303"]
+      versions: ["304"]
     spaceheat.telemetry.quantity.projection:
       versions: ["001"]
     synced.readings:
@@ -455,7 +462,7 @@ initial_targets:
     gw.zone.emitter.type:
       versions: ["000"]
     gw1.actor.class:
-      versions: ["014"]
+      versions: ["015"]
     gw1.device.type:
       versions: ["000"]
     gw1.emission.method:

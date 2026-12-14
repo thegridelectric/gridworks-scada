@@ -1,4 +1,4 @@
-"""Tests new.command.tree type, version 003"""
+"""Tests new.command.tree type, version 004"""
 
 
 from gwsproto.named_types import NewCommandTree
@@ -11,7 +11,7 @@ def node(name: str, handle: str | None, actor_class: str = "NoActor") -> dict:
         "ActorClass": actor_class,
         "ShNodeId": "6c734dbb-9950-485d-a83b-55456d914576",
         "TypeName": "spaceheat.node.gt",
-        "Version": "303",
+        "Version": "304",
     }
     if handle is not None:
         d["Handle"] = handle
@@ -26,7 +26,7 @@ def tree(nodes: list[dict]) -> dict:
         "ShNodes": nodes,
         "UnixMs": 1731168353695,
         "TypeName": "new.command.tree",
-        "Version": "003",
+        "Version": "004",
     }
 
 
@@ -40,7 +40,7 @@ def test_new_command_tree_generated() -> None:
                 "Name": "s",
                 "ShNodeId": "bae076c2-05cb-40c8-996a-b1a7f642ccf7",
                 "TypeName": "spaceheat.node.gt",
-                "Version": "303",
+                "Version": "304",
             },
             {
                 "ActorClass": "SecondaryScada",
@@ -48,12 +48,12 @@ def test_new_command_tree_generated() -> None:
                 "Name": "s2",
                 "ShNodeId": "57b027a6-f446-4403-bc69-26f56a1176bb",
                 "TypeName": "spaceheat.node.gt",
-                "Version": "303",
+                "Version": "304",
             },
         ],
         "UnixMs": 1735861984823,
         "TypeName": "new.command.tree",
-        "Version": "003",
+        "Version": "004",
     }
 
     d2 = NewCommandTree.model_validate(d).model_dump(exclude_none=True)

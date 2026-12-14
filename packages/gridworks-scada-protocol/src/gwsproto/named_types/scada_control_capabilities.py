@@ -13,7 +13,7 @@ from gwsproto.type_helpers.gwsproto_sema_type import GwsprotoSemaType
 
 class ScadaControlCapabilities(GwsprotoSemaType):
     """
-    Sema: https://schemas.electricity.works/types/scada.control.capabilities/003
+    Sema: https://schemas.electricity.works/types/scada.control.capabilities/004
     """
 
     FromGNodeAlias: LeftRightDotStr
@@ -24,7 +24,7 @@ class ScadaControlCapabilities(GwsprotoSemaType):
     ControlChannels: List[DataChannelGt]
     CommandInterfaces: List[CommandInterface]
     TypeName: Literal["scada.control.capabilities"] = "scada.control.capabilities"
-    Version: Literal["003"] = "003"
+    Version: Literal["004"] = "004"
 
     @model_validator(mode="after")
     def check_axiom_1(self) -> Self:

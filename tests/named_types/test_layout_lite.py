@@ -23,7 +23,7 @@ def layout_lite_dict() -> dict:
                 "Name": "s",
                 "ShNodeId": "da9a0427-d6c0-44c0-b51c-492c1e580dc5",
                 "TypeName": "spaceheat.node.gt",
-                "Version": "303",
+                "Version": "304",
             },
             {
                 "ActorClass": "PowerMeter",
@@ -33,7 +33,7 @@ def layout_lite_dict() -> dict:
                 "Name": "power-meter",
                 "ShNodeId": "6c0563b7-5171-4b1c-bba3-de156bea4b95",
                 "TypeName": "spaceheat.node.gt",
-                "Version": "303",
+                "Version": "304",
             },
             {
                 "ActorClass": "NoActor",
@@ -42,7 +42,7 @@ def layout_lite_dict() -> dict:
                 "NameplatePowerW": 4000,
                 "ShNodeId": "07b8ca98-12c4-4510-8d0f-14fda2331215",
                 "TypeName": "spaceheat.node.gt",
-                "Version": "303",
+                "Version": "304",
             },
         ],
         "DerivedChannels": [
@@ -73,7 +73,7 @@ def layout_lite_dict() -> dict:
         ],
         "Tariff": VERSANT,
         "TypeName": "layout.lite",
-        "Version": "015",
+        "Version": "016",
     }
 
 

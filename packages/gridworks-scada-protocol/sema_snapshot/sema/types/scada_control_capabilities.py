@@ -10,7 +10,7 @@ from sema_snapshot.sema.types.spaceheat_node_gt import SpaceheatNodeGt
 
 
 class ScadaControlCapabilities(SemaType):
-    """Sema: https://schemas.electricity.works/types/scada.control.capabilities/003"""
+    """Sema: https://schemas.electricity.works/types/scada.control.capabilities/004"""
 
     from_g_node_alias: LeftRightDot
     message_created_ms: UTCMilliseconds
@@ -20,7 +20,7 @@ class ScadaControlCapabilities(SemaType):
     control_channels: list[DataChannelGt]
     command_interfaces: list[CommandInterface]
     type_name: Literal["scada.control.capabilities"] = "scada.control.capabilities"
-    version: Literal["003"] = "003"
+    version: Literal["004"] = "004"
 
     @model_validator(mode="after")
     def check_axiom_1(self) -> "ScadaControlCapabilities":

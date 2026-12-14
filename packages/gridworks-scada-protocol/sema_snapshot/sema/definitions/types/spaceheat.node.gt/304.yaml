@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+$id: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
 
 title: "spaceheat.node.gt"
 type: object
@@ -28,7 +28,7 @@ properties:
       the addressable identity of the node within the actor messaging layer.
 
   ActorClass:
-    $ref: "https://schemas.electricity.works/enums/gw1.actor.class/014"
+    $ref: "https://schemas.electricity.works/enums/gw1.actor.class/015"
     description: >
       Class of the software actor associated with this node. This determines
       the behavior, capabilities, and runtime role of the node within the SCADA.
@@ -67,7 +67,7 @@ properties:
     const: "spaceheat.node.gt"
 
   Version:
-    const: "303"
+    const: "304"
 
 required:
   - Name
@@ -86,7 +86,7 @@ examples:
       "DisplayName": "Spruce Scada",
       "ShNodeId": "8f3c27de-6a41-4bb0-9df2-51b7ac94e203",
       "TypeName": "spaceheat.node.gt",
-      "Version": "303"
+      "Version": "304"
     }
   - |
     {
@@ -98,7 +98,7 @@ examples:
       "Name": "relay1",
       "ShNodeId": "d84f1ab6-73ce-4b92-8f45-1ea769c2053d",
       "TypeName": "spaceheat.node.gt",
-      "Version": "303"
+      "Version": "304"
     }
 
 x-gridworks:

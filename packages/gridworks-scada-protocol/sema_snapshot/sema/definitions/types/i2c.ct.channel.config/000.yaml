@@ -1,0 +1,54 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/i2c.ct.channel.config/000"
+
+title: "i2c.ct.channel.config"
+type: object
+description: >
+  Per-channel binding for one current-transformer input read through an
+  I2C ADC. The channel name, the ADC pin, and the volts of mean-removed
+  RMS per primary amp. Capture timing lives in operational-params
+  (capture.tuning), not here.
+
+properties:
+  ChannelName:
+    $ref: "https://schemas.electricity.works/formats/spaceheat.name"
+
+  AdcChannel:
+    $ref: "https://schemas.electricity.works/enums/i2c.adc.channel/000"
+    description: >
+      ADC input pin this current transformer is wired to.
+
+  VoltsPerAmp:
+    $ref: "https://schemas.electricity.works/formats/positive.float"
+    description: >
+      Volts RMS, after the mean is removed, per primary amp. For one turn
+      of an SCT013 100 A : 50 mA clamp into the gw108's 470 ohm burden
+      this is 0.235.
+
+  TypeName:
+    const: "i2c.ct.channel.config"
+
+  Version:
+    const: "000"
+
+required:
+  - ChannelName
+  - AdcChannel
+  - VoltsPerAmp
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "ChannelName": "secondary-pump-current",
+      "AdcChannel": "P1",
+      "VoltsPerAmp": 0.235,
+      "TypeName": "i2c.ct.channel.config",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"

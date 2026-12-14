@@ -7,13 +7,13 @@ from sema_snapshot.sema.types.spaceheat_node_gt import SpaceheatNodeGt
 
 
 class NewCommandTree(SemaType):
-    """Sema: https://schemas.electricity.works/types/new.command.tree/003"""
+    """Sema: https://schemas.electricity.works/types/new.command.tree/004"""
 
     from_g_node_alias: LeftRightDot
     sh_nodes: list[SpaceheatNodeGt]
     unix_ms: UTCMilliseconds
     type_name: Literal["new.command.tree"] = "new.command.tree"
-    version: Literal["003"] = "003"
+    version: Literal["004"] = "004"
 
     @model_validator(mode="after")
     def check_axiom_1(self) -> "NewCommandTree":

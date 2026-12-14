@@ -180,7 +180,9 @@ types:
   hubitat.poller.gt: hubitat.poller.gt
   i2c.bit.address: i2c.bit.address
   i2c.bus: i2c.bus
+  i2c.ct.channel.config: i2c.ct.channel.config
   i2c.ct.interface.capability: i2c.ct.interface.capability
+  i2c.ct.reader.component.gt: i2c.ct.reader.component.gt
   i2c.dac.capability: i2c.dac.capability
   i2c.dac.output.component.gt: i2c.dac.output.component.gt
   i2c.expander: i2c.expander
