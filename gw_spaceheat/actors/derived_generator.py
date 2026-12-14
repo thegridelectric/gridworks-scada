@@ -1039,9 +1039,10 @@ class DerivedGenerator(ShNodeActor):
         mass_kg_per_layer = gallons_per_layer * self.GALLON_PER_LITER
 
         usable_kwh = 0
+        required_swt = self.required_swt_f(forecast)
         while True:
             hottest_f = simulated_layers_f[0]
-            rwt_f = self.rwt_f(hottest_f, forecast)
+            rwt_f = self.rwt_f(hottest_f, forecast, required_swt)
 
             if rwt_f is None:
                 return
@@ -1086,14 +1087,15 @@ class DerivedGenerator(ShNodeActor):
             return
         simulated_layers = [self.ops.HeatingCurve.MaxEwtF]*3
         max_buffer_usable_kwh = 0
+        required_swt = self.required_swt_f(forecast)
         while True:
-            if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+            if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                 simulated_layers = [sum(simulated_layers)/len(simulated_layers) for x in simulated_layers]
-                if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+                if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                     break
-            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast)) * 5/9
+            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast, required_swt)) * 5/9
             max_buffer_usable_kwh += self.LITERS_PER_LAYER * self.WATER_KWH_PER_KG_K * delta_t_celcius
-            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast)]
+            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast, required_swt)]
         self.log(f"Max buffer usable energy: {round(max_buffer_usable_kwh,1)} kWh")
         required_energy_kwh = self.data.latest_value(HCN.required_energy, 0) / 1000
         if round(max_buffer_usable_kwh,1) < round(required_energy_kwh,1):
@@ -1183,15 +1185,16 @@ class DerivedGenerator(ShNodeActor):
 
         simulated_layers = [self.ops.HeatingCurve.MaxEwtF + 10] * num_layers
         max_storage_kwh = 0
+        required_swt = self.required_swt_f(forecast)
         while True:
-            if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+            if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                 simulated_layers = [sum(simulated_layers)/len(simulated_layers) for x in simulated_layers]
-                if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+                if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                     break
 
-            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast)) * 5/9
+            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast, required_swt)) * 5/9
             max_storage_kwh += self.LITERS_PER_LAYER * self.WATER_KWH_PER_KG_K * delta_t_celcius
-            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast)]
+            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast, required_swt)]
         windows = self.onpeak_windows_ahead(time_now)
         if not windows:
             self.log("Currently in on-peak or no on-peak period coming up soon")
@@ -1329,26 +1332,11 @@ class DerivedGenerator(ShNodeActor):
         self.log(note)
         return t_room_f
 
-    def rwt_f(self, swt_f: float, forecast: HeatingForecast | None = None) -> float:
-        """
-        Returns the forecast-constrained return water temperature for a given
-        source (leaving) water temperature.
-
-        This function models how much heat can be extracted from water at temperature
-        `swt_f` while attempting to meet the forecasted load:
-
-        - If `swt_f` is well below the required SWT, no heat can be extracted
-        and return temperature equals supply temperature.
-        - If `swt_f` is near the required SWT, partial extraction is possible
-        with a reduced delta-T.
-        - If `swt_f` is above the required SWT, full extraction is assumed.
-
-        NOTE:
-        This is not "the return water temperature at required SWT".
-        It is a load- and forecast-limited effective return temperature.
-        Reads `forecast`, by default the house as forecast
-        (data.heating_forecast); the usable and required energy channels
-        pass local control's.
+    def required_swt_f(self, forecast: HeatingForecast | None = None) -> float:
+        """The supply temperature the forecast's counted on-peak hours
+        require: the bar rwt_f measures a layer against. Reads `forecast`,
+        by default the house as forecast (data.heating_forecast); the usable
+        and required energy channels pass local control's.
 
         Which forecast hours count is asked of the ops word's tariff: the
         OnPeak hours in the forecast. Once an OnPeak window has closed
@@ -1356,11 +1344,14 @@ class DerivedGenerator(ShNodeActor):
         still to come count, since the night recharges the store before the
         next day's. When no on-peak hour in the forecast counts (going into
         a weekend), the windows' clock hours count on any day.
-        """
+
+        One evaluation walks the forecast's hours through the tariff
+        schedule, so a layer loop evaluates it once and passes the result to
+        each rwt_f call."""
         forecast = self.data.heating_forecast if forecast is None else forecast
         if forecast is None:
             raise RuntimeError(
-                "rwt_f called before heating_forecast is available"
+                "required_swt_f called before heating_forecast is available"
             )
         forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time]
         timenow = datetime.now(self.timezone)
@@ -1379,9 +1370,38 @@ class DerivedGenerator(ShNodeActor):
 
         # Going into a weekend the forecast holds no on-peak hour that
         # counts; the tariff's clock hours then count on any day.
-        required_swt = max(
+        return max(
             counted_rswt(self.in_onpeak_window) or counted_rswt(self.in_onpeak_clock_hours)
         )
+
+    def rwt_f(
+        self,
+        swt_f: float,
+        forecast: HeatingForecast | None = None,
+        required_swt: float | None = None,
+    ) -> float:
+        """
+        Returns the forecast-constrained return water temperature for a given
+        source (leaving) water temperature.
+
+        This function models how much heat can be extracted from water at temperature
+        `swt_f` while attempting to meet the forecasted load:
+
+        - If `swt_f` is well below the required SWT, no heat can be extracted
+        and return temperature equals supply temperature.
+        - If `swt_f` is near the required SWT, partial extraction is possible
+        with a reduced delta-T.
+        - If `swt_f` is above the required SWT, full extraction is assumed.
+
+        NOTE:
+        This is not "the return water temperature at required SWT".
+        It is a load- and forecast-limited effective return temperature.
+        The bar is `required_swt`, by default required_swt_f(`forecast`);
+        a caller that measures many layers against one forecast evaluates
+        it once and passes it.
+        """
+        if required_swt is None:
+            required_swt = self.required_swt_f(forecast)
         if swt_f < required_swt - 10:
             delta_t = 0
         elif swt_f < required_swt:
