@@ -1,0 +1,7 @@
+{
+  "TypeName": "i2c.ct.channel.config",
+  "Version": "000",
+  "ChannelName": "secondary-pump-current",
+  "AdcChannel": "P1",
+  "VoltsPerAmp": 0.235
+}

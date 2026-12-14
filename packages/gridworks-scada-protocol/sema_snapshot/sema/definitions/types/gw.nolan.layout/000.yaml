@@ -29,7 +29,7 @@ properties:
   ShNodes:
     type: array
     items:
-      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
     description: >
       List of Spaceheat nodes representing operational roles in the system.
       Keys are SpaceheatName identifiers. Each node corresponds to a functional
@@ -63,6 +63,7 @@ properties:
         - $ref: "https://schemas.electricity.works/types/i2c.dac.output.component.gt/000"
         - $ref: "https://schemas.electricity.works/types/i2c.relay.component.gt/000"
         - $ref: "https://schemas.electricity.works/types/i2c.thermistor.reader.component.gt/000"
+        - $ref: "https://schemas.electricity.works/types/i2c.ct.reader.component.gt/000"
         - $ref: "https://schemas.electricity.works/types/scada.board.component.gt/000"
         - $ref: "https://schemas.electricity.works/types/pico.btu.meter.component.gt/000"
         - $ref: "https://schemas.electricity.works/types/pico.tank.module.component.gt/012"
@@ -154,9 +155,10 @@ x-gridworks:
         DeviceType SHALL match the DeviceType of a gw1.scada.device.type.gt record in
         DeviceTypes; and the component's board name (GpioName against NativeGpioInputs for
         sensors, GpioName against NativeGpioOutputs for relays, AdcName against the
-        ThermistorAdcs Names for thermistor readers, RelayName against the I2cRelays
-        RelayNames for i2c relays, DacName against the Dacs DacNames for DAC outputs) SHALL
-        match a Name in that record.
+        ThermistorAdcs Names for thermistor readers, AdcName against the CtAdc
+        Name for CT readers, RelayName against the I2cRelays RelayNames for i2c
+        relays, DacName against the Dacs DacNames for DAC outputs) SHALL match a
+        Name in that record.
 
     - number: 3
       name: "CoreShNodesExistenceAndActorClass"

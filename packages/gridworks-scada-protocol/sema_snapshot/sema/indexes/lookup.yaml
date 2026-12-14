@@ -459,11 +459,21 @@ types:
     versioning_strategy: literal
     versions:
       '000': definitions/types/i2c.bus/000.yaml
+  i2c.ct.channel.config:
+    latest_version: '000'
+    versioning_strategy: literal
+    versions:
+      '000': definitions/types/i2c.ct.channel.config/000.yaml
   i2c.ct.interface.capability:
     latest_version: '000'
     versioning_strategy: literal
     versions:
       '000': definitions/types/i2c.ct.interface.capability/000.yaml
+  i2c.ct.reader.component.gt:
+    latest_version: '000'
+    versioning_strategy: literal
+    versions:
+      '000': definitions/types/i2c.ct.reader.component.gt/000.yaml
   i2c.dac.capability:
     latest_version: '000'
     versioning_strategy: literal
@@ -560,10 +570,10 @@ types:
     versions:
       '001': definitions/types/latest.price/001.yaml
   layout.lite:
-    latest_version: '015'
+    latest_version: '016'
     versioning_strategy: literal
     versions:
-      '015': definitions/types/layout.lite/015.yaml
+      '016': definitions/types/layout.lite/016.yaml
   linear.one.dimensional.calibration:
     latest_version: '000'
     versioning_strategy: literal
@@ -580,10 +590,10 @@ types:
     versions:
       '001': definitions/types/maker.api.attribute.gt/001.yaml
   new.command.tree:
-    latest_version: '003'
+    latest_version: '004'
     versioning_strategy: literal
     versions:
-      '003': definitions/types/new.command.tree/003.yaml
+      '004': definitions/types/new.command.tree/004.yaml
   pico.btu.meter.component.gt:
     latest_version: '000'
     versioning_strategy: literal
@@ -640,10 +650,10 @@ types:
     versions:
       '000': definitions/types/scada.board.component.gt/000.yaml
   scada.control.capabilities:
-    latest_version: '003'
+    latest_version: '004'
     versioning_strategy: literal
     versions:
-      '003': definitions/types/scada.control.capabilities/003.yaml
+      '004': definitions/types/scada.control.capabilities/004.yaml
   send.control.capabilities:
     latest_version: '000'
     versioning_strategy: literal
@@ -720,10 +730,10 @@ types:
     versions:
       '003': definitions/types/snapshot.spaceheat/003.yaml
   spaceheat.node.gt:
-    latest_version: '303'
+    latest_version: '304'
     versioning_strategy: literal
     versions:
-      '303': definitions/types/spaceheat.node.gt/303.yaml
+      '304': definitions/types/spaceheat.node.gt/304.yaml
   spaceheat.telemetry.quantity.projection:
     latest_version: '001'
     versioning_strategy: literal
@@ -913,9 +923,9 @@ enums:
       '000': definitions/enums/gw.zone.emitter.type/000.yaml
   gw1.actor.class:
     enum_type: versioned
-    latest_version: '014'
+    latest_version: '015'
     versions:
-      '014': definitions/enums/gw1.actor.class/014.yaml
+      '015': definitions/enums/gw1.actor.class/015.yaml
   gw1.device.type:
     enum_type: versioned
     latest_version: '000'

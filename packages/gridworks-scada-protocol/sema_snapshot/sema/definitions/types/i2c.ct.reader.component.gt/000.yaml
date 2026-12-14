@@ -1,0 +1,90 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/i2c.ct.reader.component.gt/000"
+
+title: "i2c.ct.reader.component.gt"
+type: object
+description: >
+  Configuration for an I2C current-transformer reader that samples one
+  board-resident ADC and publishes each channel's mean-removed RMS
+  current. The ADC is identified by AdcName, resolved against the CtAdc
+  of the board record reached via BoardComponentId. The component carries
+  identity, the channel bindings, and the continuous conversion rate the
+  reader writes into the ADC config word.
+
+properties:
+  ComponentId:
+    $ref: "https://schemas.electricity.works/formats/uuid4.str"
+
+  BoardComponentId:
+    $ref: "https://schemas.electricity.works/formats/uuid4.str"
+    description: >
+      The component id of the scada board this device is resident on.
+
+  ConfigList:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/i2c.ct.channel.config/000"
+    description: >
+      Current-transformer channels attached to this ADC.
+
+  DisplayName:
+    type: string
+
+  HwUid:
+    type: string
+
+  AdcName:
+    $ref: "https://schemas.electricity.works/formats/pascal.case"
+    description: >
+      The name of the board CT ADC this reader samples.
+
+  DataRateSps:
+    $ref: "https://schemas.electricity.works/formats/positive.int"
+    description: >
+      The continuous conversion rate, in samples per second, the reader
+      writes into the ADC config word before each burst.
+
+  TypeName:
+    const: "i2c.ct.reader.component.gt"
+
+  Version:
+    const: "000"
+
+required:
+  - ComponentId
+  - BoardComponentId
+  - ConfigList
+  - AdcName
+  - DataRateSps
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "ComponentId": "3f1c0a7e-6b24-4d8a-9c55-1e7a2b4d6f80",
+      "BoardComponentId": "9b1c5e2a-77d4-4f6e-8c3a-5f2e9d101b44",
+      "ConfigList": [
+        {
+          "ChannelName": "secondary-pump-current",
+          "AdcChannel": "P1",
+          "VoltsPerAmp": 0.235,
+          "TypeName": "i2c.ct.channel.config",
+          "Version": "000"
+        }
+      ],
+      "AdcName": "Ct",
+      "DataRateSps": 860,
+      "TypeName": "i2c.ct.reader.component.gt",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"
+  axioms:
+    - number: 1
+      name: "ChannelNameUniqueness"
+      statement: >
+        Channel names SHALL be unique across the ConfigList.

@@ -673,12 +673,26 @@ types:
       "000":
         summary: "Initial draft (Name, BusNumber)."
 
+  i2c.ct.channel.config:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version."
+
   i2c.ct.interface.capability:
     latest_version: "000"
     versioning_strategy: "literal"
     versions:
       "000":
         summary: "- Initial version. CT sibling of i2c.thermistor.interface.capability: Name, I2cBus, I2cAddress, AdcType, AdcReferenceVolts, Channels, optional MuxName and MuxChannel for an ADC behind a board mux (axiom MuxPairing). Replaces the generic i2c.adc.capability (deleted; staging-only, single referrer)."
+
+  i2c.ct.reader.component.gt:
+    latest_version: "000"
+    versioning_strategy: "literal"
+    versions:
+      "000":
+        summary: "Initial version. AdcName names the board record's CtAdc; DataRateSps is the continuous rate written into the ADC config word; BoardComponentId anchors the reader to its scada board."
 
   i2c.dac.capability:
     latest_version: "000"
@@ -818,11 +832,11 @@ types:
           - CreatedMs: add (optional)
 
   layout.lite:
-    latest_version: "015"
+    latest_version: "016"
     versioning_strategy: "literal"
     versions:
-      "015":
-        summary: "- Tariff: now residential.tou.tariff 000 in place of gw.tou.tariff 000, the full delivery tariff with its windows, seasons, prices and holidays, so a reader prices any hour from the projection alone."
+      "016":
+        summary: "- ShNodes: spaceheat.node.gt:303 -> 304"
 
   linear.one.dimensional.calibration:
     latest_version: "000"
@@ -846,13 +860,11 @@ types:
         summary: "Enabled dropped: whether a channel is read is the layout's DisabledChannelNames, not a per-attribute flag. WebPollEnabled and WebListenEnabled stay (they name the transport path)."
 
   new.command.tree:
-    latest_version: "003"
+    latest_version: "004"
     versioning_strategy: "literal"
     versions:
-      "003":
-        summary: >
-          - ShNodes: spaceheat.node.gt:302 -> 303
-          - Axiom 2 ActuatorLeaves: FiveVBoss joins the command-node classes
+      "004":
+        summary: "- ShNodes: spaceheat.node.gt:303 -> 304"
 
   pico.btu.meter.component.gt:
     latest_version: "000"
@@ -934,14 +946,11 @@ types:
         summary: "- Initial version. ComponentId, DeviceType (gw1.device.type board kind), optional I2cAddressList (field-chosen addresses, index-aligned with the record's Expanders), DisplayName, HwUid."
 
   scada.control.capabilities:
-    latest_version: "003"
+    latest_version: "004"
     versioning_strategy: "literal"
     versions:
-      "003":
-        summary: >
-          - CommandInterfaces[]: gw.command.interface 000 -> 001
-          - A relay under an interior command node whose interface has
-            AdminMayTake true is in the cover (axiom 4)
+      "004":
+        summary: "- RelayNodes, DacNodes, CommandNodes: spaceheat.node.gt:303 -> 304"
 
   send.control.capabilities:
     latest_version: "000"
@@ -1052,11 +1061,11 @@ types:
         summary: "LatestStateList element: machine.states -> single.machine.state (one state per entry, adds Cause; drops the parallel StateList/UnixMsList arrays). Type moved from gwproto to scada."
 
   spaceheat.node.gt:
-    latest_version: "303"
+    latest_version: "304"
     versioning_strategy: "literal"
     versions:
-      "303":
-        summary: "- ActorClass: gw1.actor.class:013 -> 014 (adds FiveVBoss)"
+      "304":
+        summary: "- ActorClass: gw1.actor.class:014 -> 015 (adds I2cCtReader)"
 
   spaceheat.telemetry.quantity.projection:
     latest_version: "001"
@@ -1321,11 +1330,9 @@ enums:
     enum_type: "versioned"
     note: "This enum is versioned; new versions are additive only."
     versions:
-      "014":
+      "015":
         added_values:
-          - "FiveVBoss"
-          - "HpWatch"
-          - "ColdWatch"
+          - "I2cCtReader"
 
   gw1.device.type:
     enum_type: "versioned"

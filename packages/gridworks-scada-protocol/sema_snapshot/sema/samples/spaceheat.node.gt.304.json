@@ -1,6 +1,6 @@
 {
   "TypeName": "spaceheat.node.gt",
-  "Version": "303",
+  "Version": "304",
   "Name": "s",
   "ActorClass": "PrimaryScada",
   "DisplayName": "Spruce Scada",

@@ -78,7 +78,9 @@ from gwsproto.named_types.hubitat_gt import HubitatGt
 from gwsproto.named_types.hubitat_poller_component_gt import HubitatPollerComponentGt
 from gwsproto.named_types.hubitat_poller_gt import HubitatPollerGt, MakerAPIAttributeGt
 from gwsproto.named_types.hvac_zone import HvacZone
+from gwsproto.named_types.i2c_ct_channel_config import I2cCtChannelConfig
 from gwsproto.named_types.i2c_ct_interface_capability import I2cCtInterfaceCapability
+from gwsproto.named_types.i2c_ct_reader_component_gt import I2cCtReaderComponentGt
 from gwsproto.named_types.i2c_bit_address import I2cBitAddress
 from gwsproto.named_types.i2c_bus import I2cBus
 from gwsproto.named_types.gw_state_machine import GwStateMachine
@@ -281,7 +283,9 @@ __all__ = [
     "HvacZone",
     "Circulator",
     "Hydronic",
+    "I2cCtChannelConfig",
     "I2cCtInterfaceCapability",
+    "I2cCtReaderComponentGt",
     "I2cBitAddress",
     "I2cBus",
     "GwStateMachine",

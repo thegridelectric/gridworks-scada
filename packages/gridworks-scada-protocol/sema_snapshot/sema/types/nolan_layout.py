@@ -22,6 +22,7 @@ from sema_snapshot.sema.types.hp_control_box_device_type_gt import (
 )
 from sema_snapshot.sema.types.hp_device_type_gt import HpDeviceTypeGt
 from sema_snapshot.sema.types.hydronic import Hydronic
+from sema_snapshot.sema.types.i2c_ct_reader_component_gt import I2cCtReaderComponentGt
 from sema_snapshot.sema.types.i2c_dac_output_component_gt import I2cDacOutputComponentGt
 from sema_snapshot.sema.types.i2c_relay_component_gt import I2cRelayComponentGt
 from sema_snapshot.sema.types.i2c_thermistor_reader_component_gt import (
@@ -62,6 +63,7 @@ class NolanLayout(SemaType):
         | I2cDacOutputComponentGt
         | I2cRelayComponentGt
         | I2cThermistorReaderComponentGt
+        | I2cCtReaderComponentGt
         | ScadaBoardComponentGt
         | PicoBtuMeterComponentGt
         | PicoTankModuleComponentGt
@@ -145,9 +147,9 @@ class NolanLayout(SemaType):
         gw1.scada.device.type.gt record in DeviceTypes; and the component's board name
         (GpioName against NativeGpioInputs for sensors, GpioName against
         NativeGpioOutputs for relays, AdcName against the ThermistorAdcs Names for
-        thermistor readers, RelayName against the I2cRelays RelayNames for i2c relays,
-        DacName against the Dacs DacNames for DAC outputs) SHALL match a Name in that
-        record.
+        thermistor readers, AdcName against the CtAdc Name for CT readers, RelayName
+        against the I2cRelays RelayNames for i2c relays, DacName against the Dacs
+        DacNames for DAC outputs) SHALL match a Name in that record.
         """
         boards = {
             c.component_id: c
@@ -167,6 +169,7 @@ class NolanLayout(SemaType):
                 "thermistor_adcs",
                 "name",
             ),
+            "i2c.ct.reader.component.gt": ("adc_name", "ct_adc", "name"),
             "i2c.relay.component.gt": ("relay_name", "i2c_relays", "relay_name"),
             "i2c.dac.output.component.gt": ("dac_name", "dacs", "dac_name"),
         }
@@ -195,7 +198,11 @@ class NolanLayout(SemaType):
                     f"'{board.device_type}' has no gw1.scada.device.type.gt record."
                 )
             wanted = getattr(c, attr)
-            names = {getattr(e, entry_attr) for e in (getattr(record, list_name) or [])}
+            raw = getattr(record, list_name)
+            entries = (
+                raw if isinstance(raw, list) else ([raw] if raw is not None else [])
+            )
+            names = {getattr(e, entry_attr) for e in entries}
             if wanted not in names:
                 raise ValueError(
                     "Axiom 2 (BoardResolution) failed: name "

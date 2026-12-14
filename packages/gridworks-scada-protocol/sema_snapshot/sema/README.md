@@ -15,6 +15,7 @@ Staging words in this snapshot:
 - enum gw.primary.pump.owner:000
 - enum gw.refrigerant.cycle:000
 - enum gw.zone.emitter.type:000
+- enum gw1.actor.class:015
 - enum gw1.device.type:000
 - enum gw1.sim.device.type:000
 - enum i2c.operation:002
@@ -67,14 +68,19 @@ Staging words in this snapshot:
 - type hubitat.component.gt:000
 - type hubitat.poller.component.gt:000
 - type hubitat.poller.gt:001
+- type i2c.ct.channel.config:000
+- type i2c.ct.reader.component.gt:000
 - type i2c.read.burst:000
 - type i2c.result:002
+- type layout.lite:016
 - type linear.one.dimensional.calibration:000
 - type maker.api.attribute.gt:001
+- type new.command.tree:004
 - type pico.btu.meter.component.gt:000
 - type pico.flow.module.component.gt:001
 - type pico.tank.module.component.gt:012
 - type scada.board.component.gt:000
+- type scada.control.capabilities:004
 - type setpoint.belief:000
 - type sim.pico.btu.meter.component.gt:000
 - type sim.pico.flow.module.component.gt:000
@@ -82,6 +88,7 @@ Staging words in this snapshot:
 - type sim.plant.actuation:000
 - type sim.plant.flux:000
 - type sim.sensor.component.gt:000
+- type spaceheat.node.gt:304
 - type web.server.component.gt:001
 - type zero.ten.power.on:000
 - type zone.circuit.governance.cmd:000

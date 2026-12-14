@@ -7,6 +7,7 @@ from gwsproto.named_types.hubitat_component_gt import HubitatComponentGt
 from gwsproto.named_types.hubitat_poller_component_gt import HubitatPollerComponentGt
 from gwsproto.named_types.i2c_dac_output_component_gt import I2cDacOutputComponentGt
 from gwsproto.named_types.i2c_relay_component_gt import I2cRelayComponentGt
+from gwsproto.named_types.i2c_ct_reader_component_gt import I2cCtReaderComponentGt
 from gwsproto.named_types.i2c_thermistor_reader_component_gt import (
     I2cThermistorReaderComponentGt
 )
@@ -27,6 +28,7 @@ __all__ = [
     "HubitatPollerComponentGt",
     "I2cDacOutputComponentGt",
     "I2cRelayComponentGt",
+    "I2cCtReaderComponentGt",
     "I2cThermistorReaderComponentGt",
     "PicoBtuMeterComponentGt",
     "PicoFlowModuleComponentGt",

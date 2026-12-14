@@ -26,6 +26,7 @@ from gwsproto.named_types.gpio_relay_component_gt import GpioRelayComponentGt
 from gwsproto.named_types.gpio_sensor_component_gt import GpioSensorComponentGt
 from gwsproto.named_types.i2c_dac_output_component_gt import I2cDacOutputComponentGt
 from gwsproto.named_types.i2c_relay_component_gt import I2cRelayComponentGt
+from gwsproto.named_types.i2c_ct_reader_component_gt import I2cCtReaderComponentGt
 from gwsproto.named_types.i2c_thermistor_reader_component_gt import (
     I2cThermistorReaderComponentGt,
 )
@@ -53,6 +54,7 @@ from gwsproto.type_helpers.circulator_axioms import check_circulator_running_cha
 from gwsproto.type_helpers.board_resolution import (
     GPIO_RELAY,
     GPIO_SENSOR,
+    I2C_CT_READER,
     I2C_DAC_OUTPUT,
     I2C_RELAY,
     I2C_THERMISTOR_READER,
@@ -86,6 +88,7 @@ NolanComponent = (
     | GpioRelayComponentGt
     | I2cDacOutputComponentGt
     | I2cRelayComponentGt
+    | I2cCtReaderComponentGt
     | I2cThermistorReaderComponentGt
     | PicoBtuMeterComponentGt
     | PicoTankModuleComponentGt
@@ -216,7 +219,9 @@ class NolanLayout(GwsprotoSemaType):
         BoardComponentId SHALL equal the ComponentId of a scada.board.component.gt in
         Components; that board component's DeviceType SHALL match the DeviceType of a
         gw1.scada.device.type.gt record in DeviceTypes; and the component's board name
-        SHALL match a name in that record.
+        (AdcName against the ThermistorAdcs Names for thermistor readers, AdcName
+        against the CtAdc Name for CT readers, and the matching name for each other
+        board-resident kind) SHALL match a name in that record.
         """
         check_board_resolution(
             self.Components,
@@ -225,6 +230,7 @@ class NolanLayout(GwsprotoSemaType):
                 "gpio.sensor.component.gt": GPIO_SENSOR,
                 "gpio.relay.component.gt": GPIO_RELAY,
                 "i2c.thermistor.reader.component.gt": I2C_THERMISTOR_READER,
+                "i2c.ct.reader.component.gt": I2C_CT_READER,
                 "i2c.relay.component.gt": I2C_RELAY,
                 "i2c.dac.output.component.gt": I2C_DAC_OUTPUT,
             },

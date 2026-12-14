@@ -498,7 +498,7 @@ types:
       - gw.primary.pump.owner:000
       - gw.refrigerant.cycle:000
       - gw.zone.emitter.type:000
-      - gw1.actor.class:014
+      - gw1.actor.class:015
       - gw1.emission.method:000
       - gw1.quantity:003
       - gw1.unit:003
@@ -585,7 +585,7 @@ types:
       - sim.pico.flow.module.component.gt:000
       - sim.pico.tank.module.component.gt:001
       - sim.sensor.component.gt:000
-      - spaceheat.node.gt:303
+      - spaceheat.node.gt:304
       - spaceheat.telemetry.quantity.projection:001
       - web.server.component.gt:001
       versionless_types: []
@@ -602,7 +602,7 @@ types:
       - gw.primary.pump.owner:000
       - gw.refrigerant.cycle:000
       - gw.zone.emitter.type:000
-      - gw1.actor.class:014
+      - gw1.actor.class:015
       - gw1.emission.method:000
       - gw1.quantity:003
       - gw1.unit:003
@@ -689,7 +689,7 @@ types:
       - sim.pico.flow.module.component.gt:000
       - sim.pico.tank.module.component.gt:001
       - sim.sensor.component.gt:000
-      - spaceheat.node.gt:303
+      - spaceheat.node.gt:304
       - spaceheat.telemetry.quantity.projection:001
       - web.server.component.gt:001
       versionless_types: []
@@ -752,7 +752,7 @@ types:
       - gw.primary.pump.owner:000
       - gw.refrigerant.cycle:000
       - gw.zone.emitter.type:000
-      - gw1.actor.class:014
+      - gw1.actor.class:015
       - gw1.emission.method:000
       - gw1.quantity:003
       - gw1.unit:003
@@ -809,7 +809,9 @@ types:
       - hp.control.box.device.type.gt:000
       - hp.device.type.gt:000
       - i2c.bus:000
+      - i2c.ct.channel.config:000
       - i2c.ct.interface.capability:000
+      - i2c.ct.reader.component.gt:000
       - i2c.dac.capability:000
       - i2c.dac.output.component.gt:000
       - i2c.expander:000
@@ -827,7 +829,7 @@ types:
       - sim.pico.flow.module.component.gt:000
       - sim.pico.tank.module.component.gt:001
       - sim.sensor.component.gt:000
-      - spaceheat.node.gt:303
+      - spaceheat.node.gt:304
       - spaceheat.telemetry.quantity.projection:001
       - web.server.component.gt:001
       versionless_types: []
@@ -1207,6 +1209,15 @@ types:
       - pascal.case
       types: []
       versionless_types: []
+  i2c.ct.channel.config:
+    '000':
+      enums:
+      - i2c.adc.channel:000
+      formats:
+      - positive.float
+      - spaceheat.name
+      types: []
+      versionless_types: []
   i2c.ct.interface.capability:
     '000':
       enums:
@@ -1217,6 +1228,19 @@ types:
       - positive.float
       - positive.int
       types: []
+      versionless_types: []
+  i2c.ct.reader.component.gt:
+    '000':
+      enums:
+      - i2c.adc.channel:000
+      formats:
+      - pascal.case
+      - positive.float
+      - positive.int
+      - spaceheat.name
+      - uuid4.str
+      types:
+      - i2c.ct.channel.config:000
       versionless_types: []
   i2c.dac.capability:
     '000':
@@ -1424,11 +1448,11 @@ types:
       - price.component:000
       versionless_types: []
   layout.lite:
-    '015':
+    '016':
       enums:
       - day.of.week:000
       - electric.utility:000
-      - gw1.actor.class:014
+      - gw1.actor.class:015
       - gw1.emission.method:000
       - gw1.quantity:003
       - gw1.unit:003
@@ -1460,7 +1484,7 @@ types:
       - gw.tou.window:000
       - gw1.unit.quantity.projection:001
       - residential.tou.tariff:000
-      - spaceheat.node.gt:303
+      - spaceheat.node.gt:304
       - spaceheat.telemetry.quantity.projection:001
       - tou.delivery.price:000
       - tou.period.schedule:000
@@ -1492,9 +1516,9 @@ types:
       types: []
       versionless_types: []
   new.command.tree:
-    '003':
+    '004':
       enums:
-      - gw1.actor.class:014
+      - gw1.actor.class:015
       formats:
       - handle.name
       - left.right.dot
@@ -1503,7 +1527,7 @@ types:
       - utc.milliseconds
       - uuid4.str
       types:
-      - spaceheat.node.gt:303
+      - spaceheat.node.gt:304
       versionless_types: []
   pico.btu.meter.component.gt:
     '000':
@@ -1648,10 +1672,10 @@ types:
       types: []
       versionless_types: []
   scada.control.capabilities:
-    '003':
+    '004':
       enums:
       - change.relay.state:000
-      - gw1.actor.class:014
+      - gw1.actor.class:015
       - gw1.quantity:003
       - hp.boss.state:000
       - pico.cycler.state:000
@@ -1672,7 +1696,7 @@ types:
       - data.channel.gt:004
       - gw.command.interface:001
       - gw.command.transition:000
-      - spaceheat.node.gt:303
+      - spaceheat.node.gt:304
       - spaceheat.telemetry.quantity.projection:001
       versionless_types: []
   send.control.capabilities:
@@ -1830,9 +1854,9 @@ types:
       - single.reading:000
       versionless_types: []
   spaceheat.node.gt:
-    '303':
+    '304':
       enums:
-      - gw1.actor.class:014
+      - gw1.actor.class:015
       formats:
       - handle.name
       - positive.int

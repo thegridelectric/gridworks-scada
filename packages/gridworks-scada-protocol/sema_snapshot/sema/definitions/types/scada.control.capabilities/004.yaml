@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/types/scada.control.capabilities/003"
+$id: "https://schemas.electricity.works/types/scada.control.capabilities/004"
 
 title: "scada.control.capabilities"
 type: object
@@ -35,7 +35,7 @@ properties:
       List of Spaceheat nodes representing controllable relays exposed by
       this SCADA. Each node is dispatch-addressable by Name.
     items:
-      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
 
   DacNodes:
     type: array
@@ -43,7 +43,7 @@ properties:
       List of Spaceheat nodes representing controllable 0-10V outputs exposed
       by this SCADA. Each node is dispatch-addressable by Name.
     items:
-      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
 
   CommandNodes:
     type: array
@@ -55,7 +55,7 @@ properties:
       dispatch-addressable by Name; its state reaches the operator through
       single.machine.state rather than a control channel.
     items:
-      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
 
   ControlChannels:
     type: array
@@ -79,7 +79,7 @@ properties:
     const: "scada.control.capabilities"
 
   Version:
-    const: "003"
+    const: "004"
 
 required:
   - FromGNodeAlias
@@ -109,7 +109,7 @@ examples:
           "ComponentId": "25f344ee-39ea-4904-bff9-54f2022337af",
           "ShNodeId": "a7f4becc-8e35-4118-a3e9-ab6ad13f5a67",
           "TypeName": "spaceheat.node.gt",
-          "Version": "303"
+          "Version": "304"
         },
         {
           "Name": "vdc-relay",
@@ -120,7 +120,7 @@ examples:
           "ComponentId": "6d1c8a1e-2f4b-4c7a-9e3d-0b5a7c2e4f61",
           "ShNodeId": "c2e7b9d4-8a1f-4e6b-b3c5-7d9e1f0a2b4c",
           "TypeName": "spaceheat.node.gt",
-          "Version": "303"
+          "Version": "304"
         },
         {
           "Name": "secondary-pump-relay",
@@ -131,7 +131,7 @@ examples:
           "ComponentId": "6d1c8a1e-2f4b-4c7a-9e3d-0b5a7c2e4f61",
           "ShNodeId": "5b1d7e2a-4c9f-4a3e-8d6b-2f0c4e8a1b3d",
           "TypeName": "spaceheat.node.gt",
-          "Version": "303"
+          "Version": "304"
         }
       ],
       "DacNodes": [
@@ -144,7 +144,7 @@ examples:
           "ComponentId": "3b9f2c7d-5e1a-4d8b-a6c3-9f0e2d4b6a8c",
           "ShNodeId": "e4a1c6b8-3d2f-4b9a-8c7e-1f5d3a9b0c2e",
           "TypeName": "spaceheat.node.gt",
-          "Version": "303"
+          "Version": "304"
         }
       ],
       "CommandNodes": [
@@ -156,7 +156,7 @@ examples:
           "DisplayName": "Five V Boss",
           "ShNodeId": "f7d2e5a9-1b4c-4a8e-9d3f-6c0b2e8a4d1f",
           "TypeName": "spaceheat.node.gt",
-          "Version": "303"
+          "Version": "304"
         },
         {
           "Name": "hp-boss",
@@ -166,7 +166,7 @@ examples:
           "DisplayName": "Heat Pump Boss",
           "ShNodeId": "0a3c5e7f-9b1d-4f2a-8e6c-4d7b9a1c3e5f",
           "TypeName": "spaceheat.node.gt",
-          "Version": "303"
+          "Version": "304"
         }
       ],
       "ControlChannels": [
@@ -281,7 +281,7 @@ examples:
         }
       ],
       "TypeName": "scada.control.capabilities",
-      "Version": "003"
+      "Version": "004"
     }
 
 x-gridworks:

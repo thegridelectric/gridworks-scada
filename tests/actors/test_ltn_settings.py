@@ -18,7 +18,7 @@ def node(name: str, actor_class: str) -> dict:
         "Name": name,
         "ShNodeId": f"00000000-0000-4000-8000-00000000000{len(name)}",
         "TypeName": "spaceheat.node.gt",
-        "Version": "303",
+        "Version": "304",
     }
 
 

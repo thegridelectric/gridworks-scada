@@ -1,0 +1,17 @@
+{
+  "TypeName": "i2c.ct.reader.component.gt",
+  "Version": "000",
+  "ComponentId": "3f1c0a7e-6b24-4d8a-9c55-1e7a2b4d6f80",
+  "BoardComponentId": "9b1c5e2a-77d4-4f6e-8c3a-5f2e9d101b44",
+  "ConfigList": [
+    {
+      "TypeName": "i2c.ct.channel.config",
+      "Version": "000",
+      "ChannelName": "secondary-pump-current",
+      "AdcChannel": "P1",
+      "VoltsPerAmp": 0.235
+    }
+  ],
+  "AdcName": "Ct",
+  "DataRateSps": 860
+}

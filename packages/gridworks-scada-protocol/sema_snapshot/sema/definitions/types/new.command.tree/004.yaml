@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/types/new.command.tree/003"
+$id: "https://schemas.electricity.works/types/new.command.tree/004"
 
 title: "new.command.tree"
 type: object
@@ -26,7 +26,7 @@ properties:
   ShNodes:
     type: array
     items:
-      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
     description: >
       The complete set of SpaceheatNodes that make up the command tree. The
       handle of each node encodes its position in the hierarchy: a node's
@@ -41,7 +41,7 @@ properties:
     const: "new.command.tree"
 
   Version:
-    const: "003"
+    const: "004"
 
 required:
   - FromGNodeAlias
@@ -57,11 +57,11 @@ examples:
     {
       "FromGNodeAlias": "hw1.isone.me.versant.keene.spruce.scada",
       "ShNodes": [
-        {"Name": "s", "ActorClass": "PrimaryScada", "ShNodeId": "8f3c27de-6a41-4bb0-9df2-51b7ac94e203", "TypeName": "spaceheat.node.gt", "Version": "303"}
+        {"Name": "s", "ActorClass": "PrimaryScada", "ShNodeId": "8f3c27de-6a41-4bb0-9df2-51b7ac94e203", "TypeName": "spaceheat.node.gt", "Version": "304"}
       ],
       "UnixMs": 1757366400000,
       "TypeName": "new.command.tree",
-      "Version": "003"
+      "Version": "004"
     }
 
 x-gridworks:

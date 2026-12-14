@@ -1,12 +1,12 @@
 {
   "TypeName": "scada.control.capabilities",
-  "Version": "003",
+  "Version": "004",
   "FromGNodeAlias": "hw1.isone.me.versant.keene.beech.scada",
   "MessageCreatedMs": 1757286000000,
   "RelayNodes": [
     {
       "TypeName": "spaceheat.node.gt",
-      "Version": "303",
+      "Version": "304",
       "Name": "zone1-bedrooms-ops-relay",
       "ActorHierarchyName": "s.zone1-bedrooms-ops-relay",
       "Handle": "admin.zone1-bedrooms-ops-relay",
@@ -17,7 +17,7 @@
     },
     {
       "TypeName": "spaceheat.node.gt",
-      "Version": "303",
+      "Version": "304",
       "Name": "vdc-relay",
       "ActorHierarchyName": "s.vdc-relay",
       "Handle": "admin.five-v-boss.pico-cycler.vdc-relay",
@@ -28,7 +28,7 @@
     },
     {
       "TypeName": "spaceheat.node.gt",
-      "Version": "303",
+      "Version": "304",
       "Name": "secondary-pump-relay",
       "ActorHierarchyName": "s.secondary-pump-relay",
       "Handle": "admin.hp-boss.secondary-pump-relay",
@@ -41,7 +41,7 @@
   "DacNodes": [
     {
       "TypeName": "spaceheat.node.gt",
-      "Version": "303",
+      "Version": "304",
       "Name": "secondary-010v",
       "ActorHierarchyName": "s.secondary-010v",
       "Handle": "admin.secondary-010v",
@@ -54,7 +54,7 @@
   "CommandNodes": [
     {
       "TypeName": "spaceheat.node.gt",
-      "Version": "303",
+      "Version": "304",
       "Name": "five-v-boss",
       "ActorHierarchyName": "s.five-v-boss",
       "Handle": "admin.five-v-boss",
@@ -64,7 +64,7 @@
     },
     {
       "TypeName": "spaceheat.node.gt",
-      "Version": "303",
+      "Version": "304",
       "Name": "hp-boss",
       "ActorHierarchyName": "s.hp-boss",
       "Handle": "admin.hp-boss",

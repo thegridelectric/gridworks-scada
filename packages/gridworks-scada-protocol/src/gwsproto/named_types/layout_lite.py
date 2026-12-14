@@ -14,7 +14,7 @@ from typing_extensions import Self
 
 class LayoutLite(GwsprotoSemaType):
     """
-    Sema: https://schemas.electricity.works/types/layout.lite/015
+    Sema: https://schemas.electricity.works/types/layout.lite/016
     """
 
     FromGNodeAlias: LeftRightDotStr
@@ -29,7 +29,7 @@ class LayoutLite(GwsprotoSemaType):
     StateMachines: List[GwStateMachine]
     Tariff: ResidentialTouTariff
     TypeName: Literal["layout.lite"] = "layout.lite"
-    Version: Literal["015"] = "015"
+    Version: Literal["016"] = "016"
 
     @model_validator(mode="after")
     def check_axiom_1(self) -> Self:

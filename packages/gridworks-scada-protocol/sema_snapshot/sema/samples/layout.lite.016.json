@@ -1,6 +1,6 @@
 {
   "TypeName": "layout.lite",
-  "Version": "015",
+  "Version": "016",
   "FromGNodeAlias": "d1.isone.me.versant.keene.beech.scada",
   "CreatedMs": 1704067200000,
   "MessageId": "9cff2689-eadc-4577-94ea-6d86d0d23e9e",
@@ -10,7 +10,7 @@
   "ShNodes": [
     {
       "TypeName": "spaceheat.node.gt",
-      "Version": "303",
+      "Version": "304",
       "Name": "s",
       "ActorClass": "PrimaryScada",
       "ShNodeId": "da9a0427-d6c0-44c0-b51c-492c1e580dc5"
