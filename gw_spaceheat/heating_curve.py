@@ -15,8 +15,8 @@ RSWT is the source water temperature at which the distribution, in
 constant heat call, delivers the load: the curve's ChcMassFlowKgH times
 c_p times the delta-T the curve gives at that temperature,
 max(0, ChcDeltaTInterceptF + ChcDeltaTSwtCoeff * SWT), equals the load
-divided by rho. It is never below the room temperature plus
-RSWT_MIN_ABOVE_ROOM_F: a radiator needs water well above the room to
+divided by rho. It is never below the warmest zone setpoint plus
+RSWT_MIN_ABOVE_SETPOINT_F: a radiator needs water well above the room to
 deliver heat, and the curve's line is fitted on much hotter water.
 """
 
@@ -32,8 +32,8 @@ HOUR_S = 3600
 
 WATER_KWH_PER_KG_K = 4.184 / 3600
 
-# The least RSWT, in °F above the room temperature.
-RSWT_MIN_ABOVE_ROOM_F = 20.0
+# The least RSWT, in °F above the warmest zone setpoint.
+RSWT_MIN_ABOVE_SETPOINT_F = 20.0
 
 # The average of the zones is believed only inside this range.
 ROOM_TEMP_RANGE_F = (40.0, 80.0)
@@ -122,6 +122,12 @@ def room_temp_f(zone_temps_f: Sequence[float], fallback_f: float) -> tuple[float
     return warmest, f"Warmest zone temperature: {warmest}°F"
 
 
+def warmest_setpoint_f(setpoints_f: Sequence[float], fallback_f: float) -> float:
+    """The warmest of the zones' setpoints, or `fallback_f` (the curve's
+    DdRoomTempF) when no zone has one."""
+    return max(setpoints_f) if setpoints_f else fallback_f
+
+
 def delta_t_f(curve: HeatingCurve, swt_f: float) -> float:
     """The drop, in °F, from source to return water in constant heat call
     with source water at `swt_f`; zero where the curve's line goes below
@@ -129,15 +135,15 @@ def delta_t_f(curve: HeatingCurve, swt_f: float) -> float:
     return max(0.0, curve.ChcDeltaTInterceptF + curve.ChcDeltaTSwtCoeff * swt_f)
 
 
-def rswt_f(curve: HeatingCurve, load_kwh: float, t_room_f: float) -> float:
+def rswt_f(curve: HeatingCurve, load_kwh: float, setpoint_f: float) -> float:
     """The required source water temperature, in °F, for an hour's load
     in heat pump thermal kWh: the temperature whose delta_t_f carries the
-    load over ChcMassFlowKgH, and never below `t_room_f` plus
-    RSWT_MIN_ABOVE_ROOM_F."""
+    load over ChcMassFlowKgH, and never below `setpoint_f` (the warmest
+    zone setpoint) plus RSWT_MIN_ABOVE_SETPOINT_F."""
     distribution_kw = max(0.0, load_kwh) / (curve.RhoTimes100 / 100)
     needed_delta_t_f = distribution_kw / (curve.ChcMassFlowKgH * WATER_KWH_PER_KG_K) * 9 / 5
     swt_f = (needed_delta_t_f - curve.ChcDeltaTInterceptF) / curve.ChcDeltaTSwtCoeff
-    return max(t_room_f + RSWT_MIN_ABOVE_ROOM_F, swt_f)
+    return max(setpoint_f + RSWT_MIN_ABOVE_SETPOINT_F, swt_f)
 
 
 class LoadHistory:

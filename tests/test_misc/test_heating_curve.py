@@ -3,7 +3,7 @@ histories the load reads, the room temperature, the two load forecast
 functions, and the constant-heat-call delta-T and RSWT."""
 
 from heating_curve import (
-    RSWT_MIN_ABOVE_ROOM_F,
+    RSWT_MIN_ABOVE_SETPOINT_F,
     WATER_KWH_PER_KG_K,
     LoadHistory,
     baseline_load_kwh,
@@ -123,11 +123,11 @@ def test_the_rswt_rises_with_the_load() -> None:
 def test_with_no_load_the_rswt_is_where_delta_t_reaches_zero() -> None:
     curve = ops().HeatingCurve
     zero_delta_t_swt = -curve.ChcDeltaTInterceptF / curve.ChcDeltaTSwtCoeff
-    cool_room_f = zero_delta_t_swt - RSWT_MIN_ABOVE_ROOM_F - 5
-    assert abs(rswt_f(curve, 0.0, cool_room_f) - zero_delta_t_swt) < 1e-9
+    cool_setpoint_f = zero_delta_t_swt - RSWT_MIN_ABOVE_SETPOINT_F - 5
+    assert abs(rswt_f(curve, 0.0, cool_setpoint_f) - zero_delta_t_swt) < 1e-9
 
 
-def test_the_rswt_is_never_within_the_margin_of_the_room() -> None:
+def test_the_rswt_is_never_within_the_margin_of_the_setpoint() -> None:
     curve = ops().HeatingCurve
-    warm_room_f = -curve.ChcDeltaTInterceptF / curve.ChcDeltaTSwtCoeff
-    assert rswt_f(curve, 0.0, warm_room_f) == warm_room_f + RSWT_MIN_ABOVE_ROOM_F
+    warm_setpoint_f = -curve.ChcDeltaTInterceptF / curve.ChcDeltaTSwtCoeff
+    assert rswt_f(curve, 0.0, warm_setpoint_f) == warm_setpoint_f + RSWT_MIN_ABOVE_SETPOINT_F
