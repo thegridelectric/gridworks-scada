@@ -88,9 +88,9 @@ def test_a_full_history_leaves_the_baseline_model() -> None:
     ) == baseline_load_kwh(curve, weather)
 
 
-def test_the_room_temperature_is_the_zones_average() -> None:
+def test_the_room_temperature_is_the_warmest_zone() -> None:
     t_room_f, _ = room_temp_f([66.0, 69.0], 62.0)
-    assert t_room_f == 67.5
+    assert t_room_f == 69.0
 
 
 def test_no_zone_or_an_implausible_average_falls_back() -> None:

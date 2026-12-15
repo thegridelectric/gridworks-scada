@@ -1319,7 +1319,7 @@ class DerivedGenerator(ShNodeActor):
         self.log(f"OAT, last 4 hours (hour, °F): {self.load_history.oat_f}")
 
     def room_temp_f(self) -> float:
-        """The average of the zones' temperatures, read on each zone's
+        """The warmest of the zones' temperatures, read on each zone's
         primary circuit, or the heating curve's DdRoomTempF."""
         circuits = {c.CircuitPosition: c for c in self.layout.hydronic.ZoneCallCircuits}
         zone_temps_f: list[float] = []
