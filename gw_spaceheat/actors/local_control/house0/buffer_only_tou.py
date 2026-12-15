@@ -1,9 +1,11 @@
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
+import tou_schedule
 from actors.local_control.house0.tou_base import LocalControlTouBase
 from gwsproto.enums import (
+    TouPeriod,
    LocalControlBufferOnlyState, LocalControlBufferOnlyEvent, LocalControlTopState,
    SeasonalStorageMode
 )
@@ -204,20 +206,16 @@ class BufferOnlyTouLocalControl(LocalControlTouBase):
             self.time_hp_turned_on = None
 
     def is_buffer_ready(self) -> bool:
-        if datetime.now(self.timezone).hour not in [5, 6] + [14, 15]: # TODO: centralize TOU hour definition
+        now = datetime.now(self.timezone)
+        onpeak = tou_schedule.next_window(self.ops.Tariff, now, TouPeriod.OnPeak)
+        if onpeak is None or onpeak.start - now > timedelta(hours=2):
             self.log("No onpeak period coming up soon.")
             self.buffer_declared_ready = False
             return True
 
         # Add the requirement of getting to the start of onpeak
-        now = datetime.now(self.timezone)
-        onpeak_duration_hours = 5 if now.hour in [5, 6] else 4
-        onpeak_start_hour = 7 if now.hour in [5, 6] else 16
-        onpeak_start_time = self.timezone.localize(
-            datetime(now.year, now.month, now.day, onpeak_start_hour, 0)
-        )
-        time_to_onpeak = onpeak_start_time - now
-        hours_to_onpeak = round(time_to_onpeak.total_seconds() / 3600, 2)
+        onpeak_duration_hours = (onpeak.end - onpeak.start).total_seconds() / 3600
+        hours_to_onpeak = round((onpeak.start - now).total_seconds() / 3600, 2)
         self.log(f"There are {hours_to_onpeak} hours left to the start of onpeak")
         required_buffer_energy = self.required_kwh * (
             1 + hours_to_onpeak / onpeak_duration_hours

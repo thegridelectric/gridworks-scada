@@ -1,6 +1,6 @@
 {
   "TypeName": "i2c.write.reg",
-  "Version": "000",
+  "Version": "001",
   "Bus": "scada",
   "Address": {
     "TypeName": "i2c.reg.address",

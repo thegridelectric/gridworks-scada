@@ -1,0 +1,402 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/layout.lite/015"
+
+title: "layout.lite"
+type: object
+description: >
+  Runtime projection of the active SCADA context needed to interpret telemetry
+  and snapshot messages for a running Spaceheat deployment.
+
+  `layout.lite` is emitted by SCADA on request (and on boot). It is not intended to
+  be a lossless copy of the source layout artifact on disk. Some fields are projected
+  directly from the loaded hardware layout, while others reflect active runtime
+  settings.
+
+properties:
+
+  FromGNodeAlias:
+    $ref: "https://schemas.electricity.works/formats/left.right.dot"
+    description: >
+      GNode alias of the SCADA actor publishing this runtime context.
+
+  CreatedMs:
+    $ref: "https://schemas.electricity.works/formats/utc.milliseconds"
+    description: >
+      The sender's clock when this projection came to be.
+
+  MessageId:
+    $ref: "https://schemas.electricity.works/formats/uuid4.str"
+    description: >
+      Unique identifier for this emitted layout projection.
+
+  HardwareLayoutTypeName:
+    $ref: "https://schemas.electricity.works/formats/left.right.dot"
+    description: >
+      TypeName of the layout word the running SCADA loaded (for example
+      gw.house0.layout or gw.nolan.layout): the layout family every consumer
+      of this projection branches on.
+
+  ZoneList:
+    type: array
+    items:
+      type: string
+    description: >
+      Ordered list of zones known to the running deployment.
+
+  CriticalZoneList:
+    type: array
+    items:
+      type: string
+    description: >
+      Ordered list of critical zones. SHALL be a subset of ZoneList.
+
+  ShNodes:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+    description: >
+      Spaceheat nodes available in the running SCADA context.
+
+  DataChannels:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/data.channel.gt/004"
+    description: >
+      Raw telemetry channel definitions used to interpret channel names appearing
+      in reports and snapshots.
+
+  DerivedChannels:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/derived.channel.gt/003"
+    description: >
+      Derived telemetry channel definitions used to interpret derived channel
+      names appearing in reports and snapshots.
+
+  StateMachines:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/gw.state.machine/000"
+    description: >
+      The state machines the running SCADA hosts, one per hosting node, each
+      with the enum and version its states are values of. A report's
+      MachineHandle resolves to the entry whose NodeName is the handle's last
+      dotted segment.
+
+  Tariff:
+    $ref: "https://schemas.electricity.works/types/residential.tou.tariff/000"
+    description: >
+      The time-of-use tariff the home is billed on, as the running scada's
+      operational params state it: windows, seasons, delivery prices and
+      holidays, so a reader prices any hour from the projection alone.
+
+  TypeName:
+    const: "layout.lite"
+
+  Version:
+    const: "015"
+
+required:
+  - FromGNodeAlias
+  - CreatedMs
+  - MessageId
+  - HardwareLayoutTypeName
+  - ZoneList
+  - CriticalZoneList
+  - ShNodes
+  - DataChannels
+  - DerivedChannels
+  - StateMachines
+  - Tariff
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "FromGNodeAlias": "d1.isone.me.versant.keene.beech.scada",
+      "CreatedMs": 1704067200000,
+      "MessageId": "9cff2689-eadc-4577-94ea-6d86d0d23e9e",
+      "HardwareLayoutTypeName": "gw.house0.layout",
+      "ZoneList": [],
+      "CriticalZoneList": [],
+      "ShNodes": [
+        {"Name": "s", "ActorClass": "PrimaryScada", "ShNodeId": "da9a0427-d6c0-44c0-b51c-492c1e580dc5", "TypeName": "spaceheat.node.gt", "Version": "303"}
+      ],
+      "DataChannels": [],
+      "DerivedChannels": [],
+      "StateMachines": [],
+      "Tariff": {
+        "Alias": "versant.a1.home.eco.bonus",
+        "DisplayName": "Home Eco Rate with Bonus Meter",
+        "Utility": "Versant",
+        "EffectiveDate": "2026-07-01",
+        "SourceUrl": "https://www.versantpower.com/docs/default-source/business-rates-bhd/july-1-2026/versantpower-bhd-tariffs-2026-07-01.pdf?sfvrsn=495d18a2_2",
+        "TimezoneStr": "America/New_York",
+        "Seasons": [
+          {
+            "Name": "Winter",
+            "Start": "11-01",
+            "End": "02-29",
+            "TypeName": "tou.season",
+            "Version": "000"
+          },
+          {
+            "Name": "Non-Winter",
+            "Start": "03-01",
+            "End": "10-31",
+            "TypeName": "tou.season",
+            "Version": "000"
+          }
+        ],
+        "Periods": [
+          {
+            "Period": "OnPeak",
+            "UtilityLabel": "Peak",
+            "Windows": [
+              {
+                "Start": "07:00",
+                "End": "12:00",
+                "Days": [
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday"
+                ],
+                "TypeName": "gw.tou.window",
+                "Version": "000"
+              },
+              {
+                "Start": "16:00",
+                "End": "20:00",
+                "Days": [
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday"
+                ],
+                "TypeName": "gw.tou.window",
+                "Version": "000"
+              }
+            ],
+            "TypeName": "tou.period.schedule",
+            "Version": "000"
+          },
+          {
+            "Period": "Shoulder",
+            "UtilityLabel": "Shoulder",
+            "Windows": [
+              {
+                "Start": "12:00",
+                "End": "16:00",
+                "Days": [
+                  "Monday",
+                  "Tuesday",
+                  "Wednesday",
+                  "Thursday",
+                  "Friday"
+                ],
+                "TypeName": "gw.tou.window",
+                "Version": "000"
+              },
+              {
+                "Start": "07:00",
+                "End": "20:00",
+                "Days": [
+                  "Saturday",
+                  "Sunday"
+                ],
+                "TypeName": "gw.tou.window",
+                "Version": "000"
+              }
+            ],
+            "TypeName": "tou.period.schedule",
+            "Version": "000"
+          },
+          {
+            "Period": "OffPeak",
+            "UtilityLabel": "Off-Peak",
+            "Windows": [],
+            "TypeName": "tou.period.schedule",
+            "Version": "000"
+          }
+        ],
+        "DeliveryPrices": [
+          {
+            "Season": "Winter",
+            "Period": "OnPeak",
+            "UsdPerMwh": 588.532,
+            "TypeName": "tou.delivery.price",
+            "Version": "000"
+          },
+          {
+            "Season": "Winter",
+            "Period": "Shoulder",
+            "UsdPerMwh": 64.429,
+            "TypeName": "tou.delivery.price",
+            "Version": "000"
+          },
+          {
+            "Season": "Winter",
+            "Period": "OffPeak",
+            "UsdPerMwh": 58.556,
+            "TypeName": "tou.delivery.price",
+            "Version": "000"
+          },
+          {
+            "Season": "Non-Winter",
+            "Period": "OnPeak",
+            "UsdPerMwh": 574.178,
+            "TypeName": "tou.delivery.price",
+            "Version": "000"
+          },
+          {
+            "Season": "Non-Winter",
+            "Period": "Shoulder",
+            "UsdPerMwh": 64.429,
+            "TypeName": "tou.delivery.price",
+            "Version": "000"
+          },
+          {
+            "Season": "Non-Winter",
+            "Period": "OffPeak",
+            "UsdPerMwh": 58.556,
+            "TypeName": "tou.delivery.price",
+            "Version": "000"
+          }
+        ],
+        "Holidays": [
+          {
+            "Name": "New Year's Day",
+            "MonthDay": "01-01",
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Washington's Birthday",
+            "Month": 2,
+            "Weekday": "Monday",
+            "Ordinal": 3,
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Patriot's Day",
+            "Month": 4,
+            "Weekday": "Monday",
+            "Ordinal": 3,
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Memorial Day",
+            "Month": 5,
+            "Weekday": "Monday",
+            "Ordinal": 5,
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Independence Day",
+            "MonthDay": "07-04",
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Labor Day",
+            "Month": 9,
+            "Weekday": "Monday",
+            "Ordinal": 1,
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Columbus Day",
+            "Month": 10,
+            "Weekday": "Monday",
+            "Ordinal": 2,
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Veterans Day",
+            "MonthDay": "11-11",
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Thanksgiving Day",
+            "Month": 11,
+            "Weekday": "Thursday",
+            "Ordinal": 4,
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          },
+          {
+            "Name": "Christmas Day",
+            "MonthDay": "12-25",
+            "TypeName": "gregorian.holiday",
+            "Version": "000"
+          }
+        ],
+        "HolidayObservance": "Unknown",
+        "HolidayReadAs": "Sunday",
+        "TypeName": "residential.tou.tariff",
+        "Version": "000"
+      },
+      "TypeName": "layout.lite",
+      "Version": "015"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"
+
+  axioms:
+    - number: 1
+      name: "DcNodeConsistency"
+      statement: >
+        Every DataChannels.AboutNodeName and DataChannels.CapturedByNodeName
+        SHALL reference an existing ShNodes.Name, and every captured-by node
+        SHALL have an active ActorClass.
+
+    - number: 2
+      name: "NodeHandleHierarchyConsistency"
+      statement: >
+        Every ShNode with a dotted handle SHALL have its immediate boss present
+        as another ShNode in the same payload.
+
+    - number: 3
+      name: "CriticalZoneSubset"
+      statement: >
+        CriticalZoneList SHALL be a subset of ZoneList.
+
+    - number: 4
+      name: "DerivedNodeConsistency"
+      statement: >
+        Every DerivedChannels.CreatedByNodeName SHALL reference an existing
+        ShNodes.Name whose ActorClass is active.
+
+    - number: 5
+      name: "StateMachineNodeConsistency"
+      statement: >
+        Every StateMachines.NodeName SHALL reference an existing ShNodes.Name,
+        and no two StateMachines entries SHALL share a NodeName.
+
+  extended_description: >
+    `layout.lite` is the SCADA-emitted semantic context for a running
+    deployment. It exists so consumers can interpret compact runtime payloads
+    that reference channels and nodes by name rather than embedding full
+    definitions in every message.
+
+    In particular, `report.event` and `snapshot.spaceheat` rely on
+    `layout.lite` for channel interpretation. `ChannelName` references inside
+    those messages SHALL be resolved against `DataChannels` and
+    `DerivedChannels` in the relevant `layout.lite` context.
+    A `MachineHandle` in a `single.machine.state` or `machine.states` entry
+    SHALL be resolved to the `StateMachines` entry whose `NodeName` equals the
+    handle's last dotted segment; that entry names the enum, at a version,
+    the machine's `State` values belong to.

@@ -1,0 +1,27 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/formats/month.number"
+
+title: "month.number"
+description: >
+  A month of the Gregorian year as an integer, 1 (January) through 12
+  (December), validated non-coercively at the serialized boundary: the
+  serialized value must already be an integer. Strings such as "5" and
+  numeric floats such as 5.0 are not accepted.
+
+type: integer
+minimum: 1
+maximum: 12
+
+examples:
+  - 1
+  - 5
+  - 12
+
+counterexamples:
+  - 0
+  - 13
+  - 5.0
+  - "5"
+
+x-gridworks:
+  owner: "gridworks-energy"

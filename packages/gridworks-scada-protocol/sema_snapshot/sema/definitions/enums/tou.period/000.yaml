@@ -1,0 +1,32 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/enums/tou.period/000"
+
+title: "tou.period"
+type: "string"
+description: >
+  A rung of a time-of-use tariff's price ladder, from the cheapest hours to
+  the dearest. A utility's printed label maps to the rung it occupies:
+  partial-peak and mid-peak are Shoulder. Additive: a rung is appended when
+  a tariff needs one (SuperOffPeak, CriticalPeak).
+
+enum:
+  - "Unknown"
+  - "OffPeak"
+  - "Shoulder"
+  - "OnPeak"
+
+default: "Unknown"
+
+x-gridworks:
+  owner: "gridworks-energy"
+  version: "000"
+  value_descriptions:
+    "Unknown": >
+      The rung is not one this version names; drop, do not act.
+    "OffPeak": >
+      The cheapest rung: every hour no other rung's window covers.
+    "Shoulder": >
+      A rung between off-peak and on-peak, whatever the utility calls it.
+    "OnPeak": >
+      The dearest rung. The rung a heating system's on-peak avoidance
+      switches on.

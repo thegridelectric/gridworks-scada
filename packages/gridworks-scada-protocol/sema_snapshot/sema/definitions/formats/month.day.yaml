@@ -1,0 +1,28 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/formats/month.day"
+
+title: "month.day"
+description: >
+  A day of the year on the Gregorian calendar, "MM-DD", both fields
+  zero-padded, for a date that recurs every year. Shape only: the month is
+  01 through 12 and the day 01 through 31; whether the day exists in that
+  month is not checked.
+
+type: string
+pattern: "^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+
+examples:
+  - "01-01"
+  - "02-29"
+  - "11-01"
+  - "12-25"
+
+counterexamples:
+  - "1-1"
+  - "01/01"
+  - "2026-01-01"
+  - "00-10"
+  - "12-32"
+
+x-gridworks:
+  owner: "gridworks-energy"

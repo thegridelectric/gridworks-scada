@@ -309,11 +309,13 @@ Stop:
 
 ## The image
 
-Each push to `main` that changes `gw_spaceheat/`, `packages/`, the lock
-or the Dockerfile builds one image for linux/amd64 and linux/arm64 and
-pushes it to `ghcr.io/thegridelectric/scada`, tagged
-`<YYYYMMDD>__<short sha>` (the commit's UTC date and its first seven hex)
-and `latest`. Pin the dated tag; the form is
+Every push that changes `gw_spaceheat/`, `packages/`, the lock or the
+Dockerfile builds one image for linux/amd64 and linux/arm64, each
+platform on its own runner, and pushes it to
+`ghcr.io/thegridelectric/scada`, tagged `<YYYYMMDD>__<short sha>` (the
+commit's UTC date and its first seven hex); a push to `main` also moves
+`latest`. A branch's image is what an experiment pins before the branch
+merges. Pin the dated tag; the form is
 
 ```
 docker pull ghcr.io/thegridelectric/scada:20261202__4f2ea9f

@@ -1,5 +1,5 @@
 """Rejecting tests for the operational-params axioms (on a fixture of each
-family), the tariff's window axiom, and zero.ten.power.on: each mutates a
+family) and zero.ten.power.on: each mutates a
 valid fixture into one violation."""
 
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from gwsproto.named_types import OperationalParams, TouTariff, ZeroTenPowerOn
+from gwsproto.named_types import OperationalParams, ZeroTenPowerOn
 from tests.named_types.sema_oracle import assert_refused
 
 CONFIG = Path(__file__).parent.parent / "config"
@@ -62,27 +62,6 @@ def test_gw_operational_params_axiom_6_alice_with_operator_hold(name: str) -> No
     d["FloTuning"] = {"TypeName": "flo.tuning.alice", "Version": "000"}
     d["DispatchHold"]["OperatorHold"] = True
     OperationalParams.model_validate(d)
-
-
-def test_gw_tou_tariff_axiom_1_overlapping_windows() -> None:
-    d = ops("gw.house0.orange.operational.params.json")["Tariff"]
-    d["OnPeakWindows"] = [
-        {
-            "Start": "07:00",
-            "End": "12:00",
-            "Days": ["Monday"],
-            "TypeName": "gw.tou.window",
-            "Version": "000",
-        },
-        {
-            "Start": "11:00",
-            "End": "13:00",
-            "Days": ["Monday"],
-            "TypeName": "gw.tou.window",
-            "Version": "000",
-        },
-    ]
-    assert_refused(TouTariff, d, match="Axiom 1 \\(PerDayWindowNonOverlap\\)")
 
 
 def test_zero_ten_power_on_axiom_1_above_ten_volts() -> None:

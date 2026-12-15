@@ -1,0 +1,220 @@
+{
+  "TypeName": "residential.tou.tariff",
+  "Version": "000",
+  "Alias": "versant.a1.home.eco.bonus",
+  "DisplayName": "Home Eco Rate with Bonus Meter",
+  "Utility": "Versant",
+  "EffectiveDate": "2026-07-01",
+  "SourceUrl": "https://www.versantpower.com/docs/default-source/business-rates-bhd/july-1-2026/versantpower-bhd-tariffs-2026-07-01.pdf?sfvrsn=495d18a2_2",
+  "TimezoneStr": "America/New_York",
+  "Seasons": [
+    {
+      "TypeName": "tou.season",
+      "Version": "000",
+      "Name": "Winter",
+      "Start": "11-01",
+      "End": "02-29"
+    },
+    {
+      "TypeName": "tou.season",
+      "Version": "000",
+      "Name": "Non-Winter",
+      "Start": "03-01",
+      "End": "10-31"
+    }
+  ],
+  "Periods": [
+    {
+      "TypeName": "tou.period.schedule",
+      "Version": "000",
+      "Period": "OnPeak",
+      "UtilityLabel": "Peak",
+      "Windows": [
+        {
+          "TypeName": "gw.tou.window",
+          "Version": "000",
+          "Start": "07:00",
+          "End": "12:00",
+          "Days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        },
+        {
+          "TypeName": "gw.tou.window",
+          "Version": "000",
+          "Start": "16:00",
+          "End": "20:00",
+          "Days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "tou.period.schedule",
+      "Version": "000",
+      "Period": "Shoulder",
+      "UtilityLabel": "Shoulder",
+      "Windows": [
+        {
+          "TypeName": "gw.tou.window",
+          "Version": "000",
+          "Start": "12:00",
+          "End": "16:00",
+          "Days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ]
+        },
+        {
+          "TypeName": "gw.tou.window",
+          "Version": "000",
+          "Start": "07:00",
+          "End": "20:00",
+          "Days": [
+            "Saturday",
+            "Sunday"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "tou.period.schedule",
+      "Version": "000",
+      "Period": "OffPeak",
+      "UtilityLabel": "Off-Peak",
+      "Windows": []
+    }
+  ],
+  "DeliveryPrices": [
+    {
+      "TypeName": "tou.delivery.price",
+      "Version": "000",
+      "Season": "Winter",
+      "Period": "OnPeak",
+      "UsdPerMwh": 588.532
+    },
+    {
+      "TypeName": "tou.delivery.price",
+      "Version": "000",
+      "Season": "Winter",
+      "Period": "Shoulder",
+      "UsdPerMwh": 64.429
+    },
+    {
+      "TypeName": "tou.delivery.price",
+      "Version": "000",
+      "Season": "Winter",
+      "Period": "OffPeak",
+      "UsdPerMwh": 58.556
+    },
+    {
+      "TypeName": "tou.delivery.price",
+      "Version": "000",
+      "Season": "Non-Winter",
+      "Period": "OnPeak",
+      "UsdPerMwh": 574.178
+    },
+    {
+      "TypeName": "tou.delivery.price",
+      "Version": "000",
+      "Season": "Non-Winter",
+      "Period": "Shoulder",
+      "UsdPerMwh": 64.429
+    },
+    {
+      "TypeName": "tou.delivery.price",
+      "Version": "000",
+      "Season": "Non-Winter",
+      "Period": "OffPeak",
+      "UsdPerMwh": 58.556
+    }
+  ],
+  "Holidays": [
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "New Year's Day",
+      "MonthDay": "01-01"
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Washington's Birthday",
+      "Month": 2,
+      "Weekday": "Monday",
+      "Ordinal": 3
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Patriot's Day",
+      "Month": 4,
+      "Weekday": "Monday",
+      "Ordinal": 3
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Memorial Day",
+      "Month": 5,
+      "Weekday": "Monday",
+      "Ordinal": 5
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Independence Day",
+      "MonthDay": "07-04"
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Labor Day",
+      "Month": 9,
+      "Weekday": "Monday",
+      "Ordinal": 1
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Columbus Day",
+      "Month": 10,
+      "Weekday": "Monday",
+      "Ordinal": 2
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Veterans Day",
+      "MonthDay": "11-11"
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Thanksgiving Day",
+      "Month": 11,
+      "Weekday": "Thursday",
+      "Ordinal": 4
+    },
+    {
+      "TypeName": "gregorian.holiday",
+      "Version": "000",
+      "Name": "Christmas Day",
+      "MonthDay": "12-25"
+    }
+  ],
+  "HolidayObservance": "Unknown",
+  "HolidayReadAs": "Sunday"
+}

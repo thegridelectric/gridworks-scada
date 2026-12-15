@@ -97,7 +97,6 @@ staging:
     - i2c.mux
     - i2c.mux.type
     - i2c.operation
-    - i2c.read.bytes
     - i2c.relay.capability
     - i2c.relay.component.gt
     - i2c.result
@@ -250,8 +249,6 @@ initial_targets:
       versions: ["000"]
     gw.scada.commit:
       versions: ["000"]
-    gw.tou.tariff:
-      versions: ["000"]
     gw.tou.window:
       versions: ["000"]
     gw.water.store:
@@ -345,11 +342,11 @@ initial_targets:
     i2c.write.byte:
       versions: ["000"]
     i2c.write.reg:
-      versions: ["000"]
+      versions: ["001"]
     latest.price:
       versions: ["001"]
     layout.lite:
-      versions: ["014"]
+      versions: ["015"]
     linear.one.dimensional.calibration:
       versions: ["000"]
     machine.states:
@@ -374,6 +371,8 @@ initial_targets:
       versions: ["003"]
     report.event:
       versions: ["004"]
+    residential.tou.tariff:
+      versions: ["000"]
     scada.board.component.gt:
       versions: ["000"]
     scada.control.capabilities:

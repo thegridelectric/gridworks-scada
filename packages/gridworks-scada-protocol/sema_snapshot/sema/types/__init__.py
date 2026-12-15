@@ -52,6 +52,7 @@ from sema_snapshot.sema.types.g_node_gt import GNodeGt
 from sema_snapshot.sema.types.glitch import Glitch
 from sema_snapshot.sema.types.gpio_relay_component_gt import GpioRelayComponentGt
 from sema_snapshot.sema.types.gpio_sensor_component_gt import GpioSensorComponentGt
+from sema_snapshot.sema.types.gregorian_holiday import GregorianHoliday
 from sema_snapshot.sema.types.gw0_required_energy_layered import (
     Gw0RequiredEnergyLayered,
 )
@@ -132,6 +133,7 @@ from sema_snapshot.sema.types.recorded_setpoints import RecordedSetpoints
 from sema_snapshot.sema.types.relay_control_config import RelayControlConfig
 from sema_snapshot.sema.types.report import Report
 from sema_snapshot.sema.types.report_event import ReportEvent
+from sema_snapshot.sema.types.residential_tou_tariff import ResidentialTouTariff
 from sema_snapshot.sema.types.scada_board_component_gt import ScadaBoardComponentGt
 from sema_snapshot.sema.types.scada_commit import ScadaCommit
 from sema_snapshot.sema.types.scada_control_capabilities import ScadaControlCapabilities
@@ -172,7 +174,9 @@ from sema_snapshot.sema.types.ticklist_hall import TicklistHall
 from sema_snapshot.sema.types.ticklist_hall_report import TicklistHallReport
 from sema_snapshot.sema.types.ticklist_reed import TicklistReed
 from sema_snapshot.sema.types.ticklist_reed_report import TicklistReedReport
-from sema_snapshot.sema.types.tou_tariff import TouTariff
+from sema_snapshot.sema.types.tou_delivery_price import TouDeliveryPrice
+from sema_snapshot.sema.types.tou_period_schedule import TouPeriodSchedule
+from sema_snapshot.sema.types.tou_season import TouSeason
 from sema_snapshot.sema.types.tou_window import TouWindow
 from sema_snapshot.sema.types.unit_quantity_projection import UnitQuantityProjection
 from sema_snapshot.sema.types.water_store import WaterStore
@@ -242,6 +246,7 @@ __all__ = [
     "Glitch",
     "GpioRelayComponentGt",
     "GpioSensorComponentGt",
+    "GregorianHoliday",
     "Gw0RequiredEnergyLayered",
     "Gw0UsableEnergyLayered",
     "HeatingCurve",
@@ -300,6 +305,7 @@ __all__ = [
     "RelayControlConfig",
     "Report",
     "ReportEvent",
+    "ResidentialTouTariff",
     "ScadaBoardComponentGt",
     "ScadaCommit",
     "ScadaControlCapabilities",
@@ -332,7 +338,9 @@ __all__ = [
     "TicklistHallReport",
     "TicklistReed",
     "TicklistReedReport",
-    "TouTariff",
+    "TouDeliveryPrice",
+    "TouPeriodSchedule",
+    "TouSeason",
     "TouWindow",
     "UnitQuantityProjection",
     "WaterStore",

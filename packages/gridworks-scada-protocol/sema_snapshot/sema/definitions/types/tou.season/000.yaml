@@ -1,0 +1,54 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/tou.season/000"
+
+title: "tou.season"
+type: object
+description: >
+  One season of a time-of-use tariff: a named run of the year, bounded by
+  two inclusive month-days, within which the tariff's prices hold. A season
+  may wrap the year end (a winter from "11-01" to "02-29"). A season that
+  ends on "02-29" ends on the last day of February in every year.
+
+properties:
+  Name:
+    type: string
+    description: >
+      The season's name as the utility prints it.
+
+  Start:
+    $ref: "https://schemas.electricity.works/formats/month.day"
+    description: >
+      The first day of the season, inclusive.
+
+  End:
+    $ref: "https://schemas.electricity.works/formats/month.day"
+    description: >
+      The last day of the season, inclusive.
+
+  TypeName:
+    const: "tou.season"
+
+  Version:
+    const: "000"
+
+required:
+  - Name
+  - Start
+  - End
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "Name": "Winter",
+      "Start": "11-01",
+      "End": "02-29",
+      "TypeName": "tou.season",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"

@@ -337,3 +337,84 @@ def test_unknown_requester_is_err(bus: I2cBus) -> None:
         )
     )
     assert result.is_err()
+
+
+# --- the actor owns the mux select ---------------------------------------------
+
+MUX = "DacMux"  # the fixture board record's TCA9548A at 0x70, 8 channels
+
+
+def sim_bus(bus: I2cBus, channels: tuple[int, ...]) -> SimI2c:
+    bus.i2c = SimI2c(mux_address=0x70, dac_address=0x60, dac_mux_channels=channels)
+    return bus.i2c
+
+
+def muxed_write(channel: int, value: int, mux: str = MUX) -> I2cWriteReg:
+    return I2cWriteReg(
+        Bus=BUS_NAME,
+        Address=I2cRegAddress(I2cAddress=0x60, RegisterIndex=mcp4728.MULTI_WRITE_BASE),
+        NumBytes=2,
+        Value=value,
+        MuxName=mux,
+        MuxChannel=channel,
+        TriggerId=trigger(),
+    )
+
+
+def test_muxed_writes_reach_their_own_dacs(bus: I2cBus) -> None:
+    """Two muxed writes to the same DAC address on channels 1 and 2 each land
+    on their own chip: the actor selects inside the one message."""
+    sim = sim_bus(bus, (1, 2))
+    bus.process_message(message(muxed_write(1, 0x0111)))
+    bus.process_message(message(muxed_write(2, 0x0222)))
+    assert all(reply.Success for _, reply in bus.sent[-2:])
+    assert sim.dacs[1].register[0] != sim.dacs[2].register[0]
+    assert sim.mux_select == 1 << 2
+
+
+def test_muxed_read_bytes_selects_first(bus: I2cBus) -> None:
+    sim = sim_bus(bus, (1, 2))
+    sim.dacs[1].eeprom[0] = [123, 1, 0]
+    sim.mux_select = 1 << 2
+    bus.process_message(
+        message(
+            I2cReadBytes(
+                Bus=BUS_NAME,
+                I2cAddress=0x60,
+                NumBytes=mcp4728.READ_LEN,
+                MuxName=MUX,
+                MuxChannel=1,
+                TriggerId=trigger(),
+            )
+        )
+    )
+    _, reply = bus.sent[-1]
+    assert reply.Success
+    hi, lo = mcp4728.eeprom_data(reply.Bytes, 0)
+    assert mcp4728.decode_data(hi, lo) == (123, 1, 0)
+
+
+def test_unknown_mux_name_is_refused_before_the_bus(bus: I2cBus) -> None:
+    sim = sim_bus(bus, (1,))
+    bus.process_message(message(muxed_write(1, 0x0111, mux="NoSuchMux")))
+    _, reply = bus.sent[-1]
+    assert not reply.Success and "NoSuchMux" in reply.Error
+    assert sim.dacs[1].register[0] == [0, 0, 0] and sim.mux_select == 0
+
+
+def test_mux_channel_beyond_the_record_is_refused_before_the_bus(bus: I2cBus) -> None:
+    sim = sim_bus(bus, (1,))
+    channels = bus._muxes[MUX].Channels
+    bus.process_message(message(muxed_write(channels, 0x0111)))
+    _, reply = bus.sent[-1]
+    assert not reply.Success and f"beyond its {channels} channels" in reply.Error
+    assert sim.mux_select == 0
+
+
+def test_failed_select_is_the_ops_error(bus: I2cBus) -> None:
+    sim = sim_bus(bus, (1,))
+    sim.inject_fault(0x70)
+    bus.process_message(message(muxed_write(1, 0x0111)))
+    _, reply = bus.sent[-1]
+    assert not reply.Success and "select failed" in reply.Error
+    assert sim.dacs[1].register[0] == [0, 0, 0]

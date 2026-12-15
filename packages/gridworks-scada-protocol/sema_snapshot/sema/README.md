@@ -80,7 +80,6 @@ Staging words in this snapshot:
 - type i2c.dac.output.component.gt:000
 - type i2c.expander:000
 - type i2c.mux:000
-- type i2c.read.bytes:000
 - type i2c.relay.capability:000
 - type i2c.relay.component.gt:000
 - type i2c.result:001

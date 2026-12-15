@@ -14,7 +14,7 @@ import actors.hydronic.shared as shared
 from actors.pico_cycler import PicoCycler
 from gwsproto.conversions.temperature import Temperature
 from gwsproto.enums import ChangeZoneCallSource, ChangeRelayState, DayOfWeek, TelemetryName, Unit
-from gwsproto.named_types import FsmEvent, TouWindow
+from gwsproto.named_types import FsmEvent, OperationalParams, TouWindow
 from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.node_names import HydronicSpaceheatNodeNames as HSNN
 from scada_app import ScadaApp
@@ -191,10 +191,14 @@ def test_tou_clock(
 def test_tou_clock_reads_the_ops_words_windows(actor: PicoCycler, monkeypatch: pytest.MonkeyPatch) -> None:
     """The on-peak windows are the ops word's, not a table in the actor: a
     Saturday-only window makes Saturday morning on-peak and Monday not."""
-    tariff = actor.ops.Tariff.model_copy(update={"OnPeakWindows": [
-        TouWindow(Start="07:00", End="12:00", Days=[DayOfWeek.Saturday]),
-    ]})
-    saturday_only = actor.ops.model_copy(update={"Tariff": tariff})
+    d = actor.ops.model_dump(by_alias=True, exclude_none=True, mode="json")
+    d["Tariff"]["Periods"] = [
+        {"Period": "OnPeak", "UtilityLabel": "Peak", "TypeName": "tou.period.schedule", "Version": "000",
+         "Windows": [TouWindow(Start="07:00", End="12:00", Days=[DayOfWeek.Saturday]).model_dump(by_alias=True)]},
+        {"Period": "OffPeak", "UtilityLabel": "Off-Peak", "Windows": [], "TypeName": "tou.period.schedule", "Version": "000"},
+    ]
+    d["Tariff"]["DeliveryPrices"] = [p for p in d["Tariff"]["DeliveryPrices"] if p["Period"] != "Shoulder"]
+    saturday_only = OperationalParams.model_validate(d)
     monkeypatch.setattr(actor.data, "ops", saturday_only)
     at(monkeypatch, actor, 5, 8, 0)
     assert actor.is_onpeak() is True

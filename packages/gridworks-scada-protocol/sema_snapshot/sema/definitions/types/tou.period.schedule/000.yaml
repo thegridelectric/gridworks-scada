@@ -1,0 +1,71 @@
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://schemas.electricity.works/types/tou.period.schedule/000"
+
+title: "tou.period.schedule"
+type: object
+description: >
+  The recurring windows of one rung of a time-of-use tariff, with the
+  utility's own label for the rung. Each window names the weekdays it
+  recurs on. The off-peak rung has no windows: it is every hour no other
+  rung's window covers.
+
+properties:
+  Period:
+    $ref: "https://schemas.electricity.works/enums/tou.period/000"
+    description: >
+      The rung of the price ladder these windows belong to.
+
+  UtilityLabel:
+    type: string
+    description: >
+      The rung's name as the utility prints it.
+
+  Windows:
+    type: array
+    items:
+      $ref: "https://schemas.electricity.works/types/gw.tou.window/000"
+    description: >
+      The recurring windows in which the rung's price applies.
+
+  TypeName:
+    const: "tou.period.schedule"
+
+  Version:
+    const: "000"
+
+required:
+  - Period
+  - UtilityLabel
+  - Windows
+  - TypeName
+  - Version
+
+additionalProperties: false
+
+examples:
+  - |
+    {
+      "Period": "OnPeak",
+      "UtilityLabel": "Peak",
+      "Windows": [
+        {
+          "Start": "07:00",
+          "End": "12:00",
+          "Days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+          "TypeName": "gw.tou.window",
+          "Version": "000"
+        },
+        {
+          "Start": "16:00",
+          "End": "20:00",
+          "Days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+          "TypeName": "gw.tou.window",
+          "Version": "000"
+        }
+      ],
+      "TypeName": "tou.period.schedule",
+      "Version": "000"
+    }
+
+x-gridworks:
+  owner: "gridworks-energy"

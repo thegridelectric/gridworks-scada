@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import Callable, Optional, Protocol, Sequence
 from result import Ok, Result
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from gwproto import Message
 
@@ -14,13 +14,15 @@ from gwsproto.data_classes.sh_node import ShNode
 from gwproactor import MonitoredName
 from gwproactor.message import PatInternalWatchdogMessage
 
+import tou_schedule
 from actors.hydronic.shared import buffer_fresh
 from actors.sh_node_actor import ShNodeActor
+from tou_schedule import Window
 from gwsproto.data_classes.derived_channel import DerivedChannel
 from gwsproto.conversions.temperature import convert_temp_to_f
 from gwsproto.enums import (
     Unit, HeatCallInterpretation, TelemetryName,
-    SeasonalStorageMode, ServiceMode
+    SeasonalStorageMode, ServiceMode, TouPeriod
 )
 from gwsproto.named_types import (
     HeatingForecast, LinearOneDimensionalCalibration,
@@ -1225,9 +1227,10 @@ class DerivedGenerator(ShNodeActor):
         mass_kg_per_layer = gallons_per_layer * self.GALLON_PER_LITER
 
         usable_kwh = 0
+        required_swt = self.required_swt_f(forecast)
         while True:
             hottest_f = simulated_layers_f[0]
-            rwt_f = self.rwt_f(hottest_f, forecast)
+            rwt_f = self.rwt_f(hottest_f, forecast, required_swt)
 
             if rwt_f is None:
                 return
@@ -1272,14 +1275,15 @@ class DerivedGenerator(ShNodeActor):
             return
         simulated_layers = [self.ops.HeatingCurve.MaxEwtF]*3
         max_buffer_usable_kwh = 0
+        required_swt = self.required_swt_f(forecast)
         while True:
-            if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+            if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                 simulated_layers = [sum(simulated_layers)/len(simulated_layers) for x in simulated_layers]
-                if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+                if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                     break
-            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast)) * 5/9
+            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast, required_swt)) * 5/9
             max_buffer_usable_kwh += self.LITERS_PER_LAYER * self.WATER_KWH_PER_KG_K * delta_t_celcius
-            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast)]
+            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast, required_swt)]
         self.log(f"Max buffer usable energy: {round(max_buffer_usable_kwh,1)} kWh")
         required_energy_kwh = self.data.latest_value(HCN.required_energy, 0) / 1000
         if round(max_buffer_usable_kwh,1) < round(required_energy_kwh,1):
@@ -1288,13 +1292,41 @@ class DerivedGenerator(ShNodeActor):
             self.log(details)
             self.send_info(summary, details)
         
+    # How long before an on-peak window opens that the store prepares for
+    # it: the off-peak night before a morning window, from the previous
+    # evening's window closing. A charging-strategy choice, not a tariff
+    # hour.
+    PREPARE_HORIZON_H = 11
+
+    def onpeak_windows_ahead(self, now: datetime) -> list[Window]:
+        """The on-peak windows the store prepares for: the next OnPeak window
+        of the ops word's tariff when it opens within PREPARE_HORIZON_H
+        hours, and the window that follows it on the same day, if any. Empty
+        when `now` is on-peak or no window is that near."""
+        if self.in_onpeak_window(now):
+            return []
+        first = tou_schedule.next_window(self.ops.Tariff, now, TouPeriod.OnPeak)
+        if first is None or first.start - now > timedelta(hours=self.PREPARE_HORIZON_H):
+            return []
+        second = tou_schedule.next_window(self.ops.Tariff, first.start, TouPeriod.OnPeak)
+        if second is not None and second.start.date() == first.start.date():
+            return [first, second]
+        return [first]
+
+    def hours_in(self, times: Sequence[float], values: Sequence[float], start: datetime, end: datetime) -> list[float]:
+        """The values whose forecast hour opens in [start, end)."""
+        return [
+            v for t, v in zip(times, values)
+            if start <= datetime.fromtimestamp(t, tz=self.timezone) < end
+        ]
+
     def compute_required_energy_wh(self) -> int | None:
         """
-        Computes  the required thermal energy (kWh) needed to
-        cover upcoming on-peak periods, based on forecasted load and
-        maximum usable storage. Only local control reads it, so it runs on
-        local control's heating forecast, the one whose load carries the
-        ops word's LoadOverestimationPercent.
+        Computes the required thermal energy (kWh) needed to cover the
+        on-peak windows ahead, based on forecasted load and maximum usable
+        storage. Only local control reads it, so it runs on local control's
+        heating forecast, the one whose load carries the ops word's
+        LoadOverestimationPercent.
 
         This method:
         - Requires forecasts to be present
@@ -1304,12 +1336,13 @@ class DerivedGenerator(ShNodeActor):
         forecast is made from the weather forecast, so holding one without
         the other is a defect and raises.
 
-        Hardcoded tariff assumption: the morning (7-11), midday (12-15) and
-        afternoon (16-19) hour bands, the weekday tests, and the 4 in
-        `0.8*4*HpMaxKwEl` (the midday gap's length in hours) are written for
-        a weekday 07:00-12:00 + 16:00-20:00 tariff with a four-hour recharge
-        gap. None of it reads the ops word's Tariff.OnPeakWindows, and it can
-        clash with a Tariff whose windows differ.
+        Which windows lie ahead is asked of the ops word's tariff through
+        `onpeak_windows_ahead`. One window ahead needs its forecast energy.
+        Two on the same day need the first's energy plus what the second
+        needs beyond the recharge the heat pump can do in the gap between
+        them, at 80% of its maximum power and the gap's COP (from the gap's
+        coldest hour and its highest required supply temperature), capped
+        at the store's maximum.
         """
         required_kwh = 0
         time_now = datetime.now(self.timezone)
@@ -1327,19 +1360,9 @@ class DerivedGenerator(ShNodeActor):
                 "holds a heating forecast with no weather forecast behind it"
             )
 
-        forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time]
-        morning_kWh = sum(
-            [kwh for t, kwh in zip(forecasts_times_tz, forecast.AvgPowerKw)
-             if 7<=t.hour<=11]
-            )
-        midday_kWh = sum(
-            [kwh for t, kwh in zip(forecasts_times_tz, forecast.AvgPowerKw)
-             if 12<=t.hour<=15]
-            )
-        afternoon_kWh = sum(
-            [kwh for t, kwh in zip(forecasts_times_tz, forecast.AvgPowerKw)
-             if 16<=t.hour<=19]
-            )
+        def forecast_kwh(start: datetime, end: datetime) -> float:
+            return sum(self.hours_in(forecast.Time, forecast.AvgPowerKw, start, end))
+
         # Find the maximum storage
         if self.ops.FamilyParams.SeasonalStorageMode == SeasonalStorageMode.AllTanks:
             num_layers = len(self.layout.store_tanks) * self.NUM_LAYERS_PER_TANK
@@ -1350,44 +1373,40 @@ class DerivedGenerator(ShNodeActor):
 
         simulated_layers = [self.ops.HeatingCurve.MaxEwtF + 10] * num_layers
         max_storage_kwh = 0
+        required_swt = self.required_swt_f(forecast)
         while True:
-            if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+            if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                 simulated_layers = [sum(simulated_layers)/len(simulated_layers) for x in simulated_layers]
-                if round(self.rwt_f(simulated_layers[0], forecast)) == round(simulated_layers[0]):
+                if round(self.rwt_f(simulated_layers[0], forecast, required_swt)) == round(simulated_layers[0]):
                     break
 
-            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast)) * 5/9
+            delta_t_celcius = (simulated_layers[0] - self.rwt_f(simulated_layers[0], forecast, required_swt)) * 5/9
             max_storage_kwh += self.LITERS_PER_LAYER * self.WATER_KWH_PER_KG_K * delta_t_celcius
-            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast)]
-        if (((time_now.weekday()<4 or time_now.weekday()==6) and time_now.hour>=20) or (time_now.weekday()<5 and time_now.hour<=6)):
-            self.log('Preparing for a morning onpeak + afternoon onpeak')
-            weather = self.weather_forecast.next_hours(FORECAST_HOURS, now_s=time_now.timestamp())
-            weather_forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in weather.time]
-            midday_oat = min([
-                oat for t, oat in zip(weather_forecasts_times_tz, weather.oat_f)
-                if 12<=t.hour<=15
-            ])
-            midday_highest_rswt = max([
-                rswt for t, rswt in zip(
-                    [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time], 
-                    forecast.RswtF
-                )
-                if 12<=t.hour<=15
-            ])
-            midday_expected_lwt = min(midday_highest_rswt*1.3, self.ops.HeatingCurve.MaxEwtF) # Assume 30% higher water temperature than highest rswt
-            midday_cop = self.ops.CopCurve.Intercept + self.ops.CopCurve.LwtMinusOatCoeff*max(0, midday_expected_lwt - midday_oat)
-            afternoon_missing_kWh = afternoon_kWh - (0.8*4*self.ops.HpMaxKwEl*midday_cop - midday_kWh) # assume 80% of max power (defrosts, turn on)
-            if afternoon_missing_kWh<0:
-                required = morning_kWh
-            else:
-                required = morning_kWh + afternoon_missing_kWh
-            required_kwh = min(required, max_storage_kwh)
-        elif (time_now.weekday()<5 and time_now.hour>=12 and time_now.hour<16):
-            self.log('Preparing for an afternoon onpeak')
-            required_kwh = afternoon_kWh
-        else:
+            simulated_layers = simulated_layers[1:] + [self.rwt_f(simulated_layers[0], forecast, required_swt)]
+        windows = self.onpeak_windows_ahead(time_now)
+        if not windows:
             self.log("Currently in on-peak or no on-peak period coming up soon")
-        
+        elif len(windows) == 1:
+            [first] = windows
+            self.log(f"Preparing for the on-peak window {first.start:%a %H:%M}-{first.end:%H:%M}")
+            required_kwh = forecast_kwh(first.start, first.end)
+        else:
+            first, second = windows
+            self.log(
+                f"Preparing for the on-peak windows {first.start:%a %H:%M}-{first.end:%H:%M} "
+                f"and {second.start:%H:%M}-{second.end:%H:%M}"
+            )
+            gap_hours = (second.start - first.end).total_seconds() / 3600
+            weather = self.weather_forecast.next_hours(FORECAST_HOURS, now_s=time_now.timestamp())
+            gap_oat = min(self.hours_in(weather.time, weather.oat_f, first.end, second.start))
+            gap_highest_rswt = max(self.hours_in(forecast.Time, forecast.RswtF, first.end, second.start))
+            gap_expected_lwt = min(gap_highest_rswt*1.3, self.ops.HeatingCurve.MaxEwtF) # Assume 30% higher water temperature than highest rswt
+            gap_cop = self.ops.CopCurve.Intercept + self.ops.CopCurve.LwtMinusOatCoeff*max(0, gap_expected_lwt - gap_oat)
+            gap_recharge_kwh = 0.8*gap_hours*self.ops.HpMaxKwEl*gap_cop - forecast_kwh(first.end, second.start) # assume 80% of max power (defrosts, turn on)
+            second_missing_kwh = forecast_kwh(second.start, second.end) - gap_recharge_kwh
+            required = forecast_kwh(first.start, first.end) + max(0, second_missing_kwh)
+            required_kwh = min(required, max_storage_kwh)
+
         return int(required_kwh * 1000)
 
     def delta_T(self, swt: float) -> float:
@@ -1520,7 +1539,54 @@ class DerivedGenerator(ShNodeActor):
         self.log(note)
         return t_room_f
 
-    def rwt_f(self, swt_f: float, forecast: HeatingForecast | None = None) -> float:
+    def required_swt_f(self, forecast: HeatingForecast | None = None) -> float:
+        """The supply temperature the forecast's counted on-peak hours
+        require: the bar rwt_f measures a layer against. Reads `forecast`,
+        by default the house as forecast (data.heating_forecast); the usable
+        and required energy channels pass local control's.
+
+        Which forecast hours count is asked of the ops word's tariff: the
+        OnPeak hours in the forecast. Once an OnPeak window has closed
+        today and another is still to come, only the hours of the windows
+        still to come count, since the night recharges the store before the
+        next day's. When no on-peak hour in the forecast counts (going into
+        a weekend), the windows' clock hours count on any day.
+
+        One evaluation walks the forecast's hours through the tariff
+        schedule, so a layer loop evaluates it once and passes the result to
+        each rwt_f call."""
+        forecast = self.data.heating_forecast if forecast is None else forecast
+        if forecast is None:
+            raise RuntimeError(
+                "required_swt_f called before heating_forecast is available"
+            )
+        forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time]
+        timenow = datetime.now(self.timezone)
+        ended, remaining = tou_schedule.clock_windows_split(self.ops.Tariff, timenow, TouPeriod.OnPeak)
+        later_today_only = bool(ended) and bool(remaining)
+
+        def still_to_come(t: datetime) -> bool:
+            hh_mm = tou_schedule.in_tariff_zone(self.ops.Tariff, t).strftime("%H:%M")
+            return any(tou_schedule.covers(w, hh_mm) for w in remaining)
+
+        def counted_rswt(in_window: Callable[[datetime], bool]) -> list[float]:
+            return [
+                rswt for t, rswt in zip(forecasts_times_tz, forecast.RswtF)
+                if in_window(t) and (still_to_come(t) or not later_today_only)
+            ]
+
+        # Going into a weekend the forecast holds no on-peak hour that
+        # counts; the tariff's clock hours then count on any day.
+        return max(
+            counted_rswt(self.in_onpeak_window) or counted_rswt(self.in_onpeak_clock_hours)
+        )
+
+    def rwt_f(
+        self,
+        swt_f: float,
+        forecast: HeatingForecast | None = None,
+        required_swt: float | None = None,
+    ) -> float:
         """
         Returns the forecast-constrained return water temperature for a given
         source (leaving) water temperature.
@@ -1537,38 +1603,12 @@ class DerivedGenerator(ShNodeActor):
         NOTE:
         This is not "the return water temperature at required SWT".
         It is a load- and forecast-limited effective return temperature.
-        Reads `forecast`, by default the house as forecast
-        (data.heating_forecast); the usable and required energy channels
-        pass local control's.
-
-        Hardcoded tariff assumption: which forecast hours count is asked of
-        the ops word's Tariff.OnPeakWindows, but "the morning window is still
-        ahead" (hour > 19 or hour < 12) and "afternoon only" (hour >= 16)
-        are clock hours written for a weekday 07:00-12:00 + 16:00-20:00
-        tariff. They can clash with a Tariff whose windows differ. When no
-        on-peak hour in the forecast counts, the windows' clock hours count
-        on any day.
+        The bar is `required_swt`, by default required_swt_f(`forecast`);
+        a caller that measures many layers against one forecast evaluates
+        it once and passes it.
         """
-        forecast = self.data.heating_forecast if forecast is None else forecast
-        if forecast is None:
-            raise RuntimeError(
-                "rwt_f called before heating_forecast is available"
-            )
-        forecasts_times_tz = [datetime.fromtimestamp(x, tz=self.timezone) for x in forecast.Time]
-        timenow = datetime.now(self.timezone)
-        afternoon_only = 12 <= timenow.hour <= 19
-
-        def counted_rswt(in_window: Callable[[datetime], bool]) -> list[float]:
-            return [
-                rswt for t, rswt in zip(forecasts_times_tz, forecast.RswtF)
-                if in_window(t) and (t.hour >= 16 or not afternoon_only)
-            ]
-
-        # Going into a weekend the forecast holds no on-peak hour that
-        # counts; the tariff's clock hours then count on any day.
-        required_swt = max(
-            counted_rswt(self.in_onpeak_window) or counted_rswt(self.in_onpeak_clock_hours)
-        )
+        if required_swt is None:
+            required_swt = self.required_swt_f(forecast)
         if swt_f < required_swt - 10:
             delta_t = 0
         elif swt_f < required_swt:
