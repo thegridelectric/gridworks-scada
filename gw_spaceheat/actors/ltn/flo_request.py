@@ -4,18 +4,21 @@ forecast and the store's measured state)."""
 
 import logging
 from pathlib import Path
-from typing import NamedTuple, Optional, Sequence
+from typing import NamedTuple, Optional, Sequence, Union
 
 from gwsproto.enums import SeasonalStorageMode, WeatherForecastFidelity
 from gwsproto.named_types import (
     FloParams,
     FloPreviousRun,
+    FloTuningAlice,
+    FloTuningBruce,
     OperationalParams,
     PriceForecast,
     WaterStore,
 )
 from actors.ltn.market import MARKET_SLOT_S
 from heating_curve import HistoryEntry, load_forecast_kwh, rswt_f
+from house_deficit import DeficitConfig
 from weather_source import FORECAST_HOURS, ForecastPair, HourlyForecast
 
 MODULE_LOGGER = logging.getLogger(__name__)
@@ -139,6 +142,43 @@ def adjust_load_for_buffer(load_kwh: list[float], buffer_available_kwh: float) -
     return [round(x, 2) for x in load]
 
 
+def flo_tuning(
+    ops: OperationalParams, deficit_config: Optional[DeficitConfig], deficit_kwh: Optional[float]
+) -> Union[FloTuningAlice, FloTuningBruce]:
+    """The ops word's FLO tuning, and when the scada tracks the house deficit
+    (``deficit_config``, DeficitConfig.for_zones of the word), what the
+    FLO's house deficit needs added there: the heating curve's constant heat
+    call regression and rho, so that the FLO models the same curve as the
+    RSWTs it is sent, and the initial deficit (0 when it is not known). They
+    are sent in shadow mode too (DeficitEnabled absent or false): the FLO
+    reads them only with DeficitEnabled, and a re-run of the request can
+    then turn the deficit on. DeficitEnabled without a ``deficit_config``
+    (no, or a malformed, DeficitMaxKwh or DeficitKFPerKwhList, or not one k
+    per zone) is handed on as false: the scada does not track the deficit
+    then."""
+    tuning = ops.FloTuning
+    experimental = getattr(tuning, "Experimental", None)
+    if not experimental:
+        return tuning
+    if deficit_config is None:
+        if experimental.get("DeficitEnabled") is not True:
+            return tuning
+        return tuning.model_copy(update={"Experimental": {**experimental, "DeficitEnabled": False}})
+    curve = ops.HeatingCurve
+    return tuning.model_copy(
+        update={
+            "Experimental": {
+                **experimental,
+                "ChcDeltaTInterceptF": curve.ChcDeltaTInterceptF,
+                "ChcDeltaTSwtCoeff": curve.ChcDeltaTSwtCoeff,
+                "ChcMassFlowKgH": float(curve.ChcMassFlowKgH),
+                "Rho": curve.RhoTimes100 / 100,
+                "InitialDeficitKwh": round(deficit_kwh or 0.0, 3),
+            }
+        }
+    )
+
+
 def build_flo_params(
     *,
     ops: OperationalParams,
@@ -157,10 +197,13 @@ def build_flo_params(
     start_unix_s: int,
     created_ms: int,
     previous: Optional[FloPreviousRun] = None,
+    deficit_config: Optional[DeficitConfig] = None,
+    deficit_kwh: Optional[float] = None,
 ) -> FloParams:
     """The request for one run: the horizon is the shortest of what was
     asked, the cap, the forecast and the prices; the store modeled is the
-    whole store in AllTanks and one tank in BufferOnly."""
+    whole store in AllTanks and one tank in BufferOnly. ``deficit_config``
+    and ``deficit_kwh``, the house deficit, are for the tuning (flo_tuning)."""
     weather = live_forecast(forecast).next_hours(FORECAST_HOURS, now_s)
     price_usd_mwh = price_usd_mwh_from(prices, start_unix_s)
     horizon = min(horizon_hours, MAX_HORIZON_HOURS, len(weather.time), len(price_usd_mwh))
@@ -203,5 +246,5 @@ def build_flo_params(
         PriceMinUsdMwh=PRICE_MIN_USD_MWH,
         PreviousOptimalPath=previous.Path if previous else None,
         PreviousEstimateElecUsdMwhNow=previous_price_usd_mwh(previous) if previous else None,
-        Tuning=ops.FloTuning,
+        Tuning=flo_tuning(ops, deficit_config, deficit_kwh),
     )

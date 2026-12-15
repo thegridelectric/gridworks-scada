@@ -1311,6 +1311,23 @@
     {
       "TypeName": "derived.channel.gt",
       "Version": "003",
+      "Id": "d91a74d2-f09e-468e-8681-220a6c214d5e",
+      "Name": "house-deficit",
+      "CreatedByNodeName": "derived-generator",
+      "Strategy": "house-deficit",
+      "InputChannelNames": [
+        "last-hour-dist-energy"
+      ],
+      "OutputUnit": "WattHours",
+      "OutputQuantity": "Energy",
+      "EmissionMethod": "Periodic",
+      "EmitPeriodS": 60,
+      "DisplayName": "House Deficit Wh",
+      "TerminalAssetAlias": "d1.isone.ct.newhaven.hazel1.ta"
+    },
+    {
+      "TypeName": "derived.channel.gt",
+      "Version": "003",
       "Id": "6eb198eb-7e4f-457d-a6a0-ce36d93aa8c1",
       "Name": "zone1-main-heat-call",
       "CreatedByNodeName": "derived-generator",

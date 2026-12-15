@@ -97,6 +97,7 @@ from heating_curve import (
     room_temp_f,
     rswt_f,
 )
+from house_deficit import DeficitConfig, carried_deficit_kwh, rho
 
 
 # The kept copy of the price forecast: the word's bytes, read when the
@@ -212,6 +213,17 @@ class Ltn(PrimeActor):
         self._previous_run_file = Path(f"{self.settings.paths.data_dir}/previous_run.json")
         self.previous_run: FloPreviousRun | None = load_previous_run(self._previous_run_file)
         self.load_history = LoadHistory()
+        try:
+            self.deficit_config = DeficitConfig.for_zones(
+                self.ops, [zone.Name for zone in self.layout.hydronic.Zones]
+            )
+        except ValueError as e:
+            self.log(f"Not handing the FLO a house deficit: {e}")
+            self.deficit_config = None
+        # The slot last asked for: its start, its load forecast (heat pump
+        # thermal kWh) and the house deficit handed to the FLO for it, which
+        # deficit_carry_kwh reads when the next slot is asked for.
+        self._deficit_last_ask: tuple[int, float, float] | None = None
 
         if self.settings.dashboard.print_gui:
             self.dashboard = Dashboard(
@@ -664,7 +676,9 @@ class Ltn(PrimeActor):
         t, m, b, th1, th2 = result
 
         self.average_zone_temp_f = await self.average_house_temperature_f()
-        self.update_load_history(slot_start_s)
+        deficit_kwh = self.house_deficit_kwh()
+        self.update_load_history(slot_start_s, self.deficit_carry_kwh(slot_start_s))
+        load_est_kwh = self.first_hour_load_kwh()
         buffer_available_kwh = await self.get_buffer_available_kwh()
         
         try:
@@ -685,10 +699,17 @@ class Ltn(PrimeActor):
                 start_unix_s=slot_start_s,
                 created_ms=int(self.plant_clock.now() * 1000),
                 previous=previous_run_for(self.previous_run, slot_start_s),
+                deficit_config=self.deficit_config,
+                deficit_kwh=deficit_kwh,
             )
         except (SeasonalFillForecast, PriceForecastMissesSlot) as e:
             self.log(f"Not running flo - {e}")
             return
+        # Only now that the request is built: a retry for the same slot still
+        # needs the last slot's.
+        self._deficit_last_ask = (
+            None if load_est_kwh is None or deficit_kwh is None else (slot_start_s, load_est_kwh, deficit_kwh)
+        )
         self.log(f"FloParams:\n {self.flo_params.model_dump_json(by_alias=True)}\n")
         self.log(f"Settings ask for a {self.flo_horizon_hours} hour horizon; using {len(self.flo_params.StepDurationMinutes)}")
         self.send_flo_params(self.flo_params)
@@ -1137,15 +1158,62 @@ class Ltn(PrimeActor):
             self.log(f"Something failed in get_buffer_available_kwh ({e}), returning 0 kWh")
             return 0
         
-    def update_load_history(self, slot_start_s: int) -> None:
-        """The last four hours of distribution energy and outdoor temperature."""
-        self.load_history.update(
-            slot_start_s,
-            self.latest_channel_values.get(HCN.last_hour_dist_energy),
-            self.weather_forecast,
-        )
+    def update_load_history(self, slot_start_s: int, deficit_carry_kwh: float = 0.0) -> None:
+        """The last four hours of distribution energy and outdoor temperature.
+        With the house deficit enabled, the hour's distribution energy has the
+        deficit's carry over it added back: the history takes what the house
+        lost, not the less it was given (deficit_carry_kwh)."""
+        dist_wh = self.latest_channel_values.get(HCN.last_hour_dist_energy)
+        enabled = self.deficit_config is not None and self.deficit_config.enabled
+        if dist_wh is not None and enabled and deficit_carry_kwh:
+            dist_wh = round(dist_wh + deficit_carry_kwh * 1000)
+        self.load_history.update(slot_start_s, dist_wh, self.weather_forecast)
         self.log(f"Dist energy, last 4 hours (slot, kWh): {self.load_history.dist_kwh}")
         self.log(f"OAT, last 4 hours (slot, °F): {self.load_history.oat_f}")
+
+    def house_deficit_kwh(self) -> Optional[float]:
+        """The house deficit for the FLO: the scada's house-deficit channel,
+        which the scada keeps up to the minute, so its reset when the zones are
+        satisfied holds here too. None without the config or the channel."""
+        if self.deficit_config is None:
+            return None
+        deficit_wh = self.latest_channel_values.get(HCN.house_deficit)
+        if deficit_wh is None:
+            self.log("No house-deficit reading; the FLO starts the house at no deficit")
+            return None
+        return deficit_wh / 1000
+
+    def deficit_carry_kwh(self, slot_start_s: int) -> float:
+        """The house deficit's change over the slot under way, the one before
+        ``slot_start_s``, for the load history: from the load forecast and the
+        deficit of the request made for it and the last hour's distribution
+        energy; 0 without them. Also 0 when the scada's deficit is 0, as it is
+        while the zones are satisfied: they took all the heat they wanted, so
+        the distribution energy is the load."""
+        config = self.deficit_config
+        dist_wh = self.latest_channel_values.get(HCN.last_hour_dist_energy)
+        if config is None or dist_wh is None or self._deficit_last_ask is None:
+            return 0.0
+        if not self.latest_channel_values.get(HCN.house_deficit):
+            return 0.0
+        asked_slot_s, load_est_kwh, start_kwh = self._deficit_last_ask
+        if asked_slot_s != slot_start_s - 3600:
+            return 0.0
+        return carried_deficit_kwh(
+            start_kwh, load_est_kwh, dist_wh / 1000, rho(self.ops.HeatingCurve), config.max_kwh
+        ) - start_kwh
+
+    def first_hour_load_kwh(self) -> float | None:
+        """The load forecast for the next hour, in heat pump thermal kWh."""
+        if self.weather_forecast is None:
+            return None
+        weather = self.weather_forecast.next_hours(1, self.plant_clock.now())
+        if not weather.time:
+            return None
+        return load_forecast_kwh(
+            self.ops.HeatingCurve, weather, self.average_zone_temp_f,
+            self.load_history.dist_kwh, self.load_history.oat_f,
+        )[0]
 
     async def average_house_temperature_f(self) -> float:
         _, zone_temps, _, _ = self._get_zone_info()

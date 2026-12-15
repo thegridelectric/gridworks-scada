@@ -699,3 +699,211 @@ def test_rolling_dist_energy_integrates_flow_and_temps(
     assert len(sent) == 1
     assert sent[0].ChannelName == "last-hour-dist-energy"
     assert sent[0].Value == expected_wh * window
+
+
+# The house deficit (gw_spaceheat/house_deficit.py), on willow's one zone, "main".
+def deficit_actor(app: ScadaApp, enabled: bool = False) -> tuple[DerivedGenerator, list[SingleReading]]:
+    from house_deficit import DeficitConfig
+
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    assert [dc.Name for dc in actor.house_deficit_channels] == [HCN.house_deficit]
+    actor.deficit_config = DeficitConfig(max_kwh=4.0, k_f_per_kwh=(0.5,), enabled=enabled)
+    emitted: list[SingleReading] = []
+    actor.emit_derived = emitted.append  # type: ignore[method-assign]
+    return actor, emitted
+
+
+def read(app: ScadaApp, actor: DerivedGenerator, channel: str, value: int) -> None:
+    app.scada.process_single_reading(
+        actor.node, SingleReading(ChannelName=channel, Value=value, ScadaReadTimeUnixMs=int(time.time() * 1000))
+    )
+
+
+def hour_just_ended(actor: DerivedGenerator, start_kwh: float, dist_wh: float) -> int:
+    """The actor as it is before the first tick of an hour: the hour that
+    ended started at ``start_kwh``, was forecast 6 kWh of load and measured
+    ``dist_wh``, none of it counted yet. Returns the new hour's start."""
+    hour_s = int(time.time()) // 3600 * 3600
+    actor.deficit_kwh = start_kwh
+    actor._deficit_hour_s = hour_s - 3600
+    actor._deficit_hour_start_kwh = start_kwh
+    actor._deficit_counted_until_s = hour_s - 3600
+    actor._load_est_kwh_by_hour[hour_s - 3600] = 6.0
+    actor._rolling_dist_minute_wh = {m: dist_wh / 60 for m in range(hour_s - 3600, hour_s, 60)}
+    return hour_s
+
+
+def test_the_house_deficit_takes_the_hours_missing_heat_once(sim_weather_app: ScadaApp) -> None:
+    from house_deficit import carried_deficit_kwh, load_deficit
+
+    app = sim_weather_app
+    actor, emitted = deficit_actor(app)
+    [dc] = actor.house_deficit_channels
+    hour_s = hour_just_ended(actor, start_kwh=1.0, dist_wh=3000)
+    read(app, actor, HCN.last_hour_dist_energy, 3000)
+
+    actor.tick_house_deficit(dc)
+    rho = actor.ops.HeatingCurve.RhoTimes100 / 100
+    expected = carried_deficit_kwh(1.0, 6.0, 3.0, rho, 4.0)
+    assert expected > 1.0
+    assert actor.deficit_kwh == pytest.approx(expected)
+    assert actor._deficit_carry_kwh == pytest.approx(expected - 1.0)
+    assert emitted[-1].ChannelName == HCN.house_deficit and emitted[-1].Value == round(expected * 1000)
+    assert load_deficit(actor.deficit_file, time.time()) == pytest.approx(expected)
+    # The new hour starts from it.
+    assert actor._deficit_hour_s == hour_s
+    assert actor._deficit_hour_start_kwh == pytest.approx(expected)
+
+    # The hour that ended is not counted again.
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == pytest.approx(expected)
+    assert len(emitted) == 2
+
+
+def test_the_house_deficit_grows_within_the_hour(sim_weather_app: ScadaApp) -> None:
+    """The LTN asks the FLO minutes before the hour ends: the channel then has
+    the heat missing so far."""
+    app = sim_weather_app
+    actor, _ = deficit_actor(app)
+    [dc] = actor.house_deficit_channels
+    minute_s = int(time.time()) // 60 * 60
+    hour_s = minute_s // 3600 * 3600
+    actor._deficit_hour_s = hour_s
+    actor._deficit_hour_start_kwh = 0.0
+    actor._deficit_counted_until_s = minute_s - 1200
+    actor._load_est_kwh_by_hour.update({hour_s - 3600: 6.0, hour_s: 6.0})
+    actor._rolling_dist_minute_wh = {m: 0.0 for m in range(minute_s - 1200, minute_s, 60)}
+    actor.tick_house_deficit(dc)
+    rho = actor.ops.HeatingCurve.RhoTimes100 / 100
+    assert actor.deficit_kwh == pytest.approx(6.0 / 3 / rho)
+
+
+def test_a_zone_below_setpoint_and_the_missing_heat_are_not_added(sim_weather_app: ScadaApp) -> None:
+    """Both measure the same heat: the deficit is the larger of the two."""
+    app = sim_weather_app
+    actor, _ = deficit_actor(app)
+    [dc] = actor.house_deficit_channels
+    registry = actor.layout.channel_registry
+    read(app, actor, "zone1-main-temp", registry.temperature_from_f("zone1-main-temp", 67.0).raw)
+    read(app, actor, "zone1-main-set", registry.temperature_from_f("zone1-main-set", 68.0).raw)
+    rho = actor.ops.HeatingCurve.RhoTimes100 / 100
+    # 1.5 kWh missing over the hour; the zone, 1 F below, says 2 kWh and had raised it mid-hour.
+    hour_just_ended(actor, start_kwh=0.0, dist_wh=(6.0 / rho - 1.5) * 1000)
+    actor.deficit_kwh = 2.0
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == pytest.approx(2.0, abs=0.05)
+    assert actor._deficit_hour_start_kwh == actor.deficit_kwh
+
+
+def test_the_house_deficit_is_kept_when_the_hours_load_forecast_is_missing(sim_weather_app: ScadaApp) -> None:
+    app = sim_weather_app
+    actor, _ = deficit_actor(app)
+    [dc] = actor.house_deficit_channels
+    hour_just_ended(actor, start_kwh=1.0, dist_wh=3000)
+    actor._load_est_kwh_by_hour.clear()
+    read(app, actor, HCN.last_hour_dist_energy, 3000)
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == 1.0 and actor._deficit_carry_kwh == 0.0
+
+
+def test_the_house_deficit_is_zero_while_the_zones_are_satisfied(sim_weather_app: ScadaApp) -> None:
+    """Whatever the missing heat or the zone temperatures say."""
+    from house_deficit import RESET_WINDOW_S
+
+    app = sim_weather_app
+    actor, emitted = deficit_actor(app)
+    [dc] = actor.house_deficit_channels
+    registry = actor.layout.channel_registry
+    read(app, actor, "zone1-main-temp", registry.temperature_from_f("zone1-main-temp", 67.0).raw)
+    read(app, actor, "zone1-main-set", registry.temperature_from_f("zone1-main-set", 68.0).raw)
+    hour_just_ended(actor, start_kwh=1.0, dist_wh=1000)
+    read(app, actor, HCN.last_hour_dist_energy, 1000)
+    now_ms = int(time.time() * 1000)
+    actor.heat_call_history.record("zone1-main-heat-call", now_ms - (RESET_WINDOW_S + 60) * 1000, 0)
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == 0.0 and emitted[-1].Value == 0
+    assert actor._deficit_hour_start_kwh == 0.0 and actor._deficit_missing_kwh == 0.0
+    # The load history takes the distribution energy as it is.
+    assert actor._deficit_carry_kwh == 0.0
+
+
+def test_the_house_deficit_resets_once_the_zones_stop_calling(sim_weather_app: ScadaApp) -> None:
+    from house_deficit import RESET_WINDOW_S
+
+    app = sim_weather_app
+    actor, emitted = deficit_actor(app)
+    [dc] = actor.house_deficit_channels
+    actor.deficit_kwh = 2.0
+    now_ms = int(time.time() * 1000)
+    # Calling through the window: kept.
+    actor.heat_call_history.record("zone1-main-heat-call", now_ms - (RESET_WINDOW_S + 60) * 1000, 1)
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == 2.0
+    # Satisfied for the last 2 of 15 minutes is still 13/15 calling: kept.
+    actor.heat_call_history.record("zone1-main-heat-call", now_ms - 120_000, 0)
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == 2.0
+    # Satisfied for the last 4 of 15 minutes: 11/15 calling, below 0.8, reset.
+    actor.heat_call_history.changes["zone1-main-heat-call"] = [
+        (now_ms - (RESET_WINDOW_S + 60) * 1000, 1),
+        (now_ms - 240_000, 0),
+    ]
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == 0.0 and emitted[-1].Value == 0
+
+
+def test_a_zone_below_setpoint_raises_the_house_deficit(sim_weather_app: ScadaApp) -> None:
+    app = sim_weather_app
+    actor, emitted = deficit_actor(app)
+    [dc] = actor.house_deficit_channels
+    registry = actor.layout.channel_registry
+    read(app, actor, "zone1-main-temp", registry.temperature_from_f("zone1-main-temp", 67.0).raw)
+    read(app, actor, "zone1-main-set", registry.temperature_from_f("zone1-main-set", 68.0).raw)
+    actor.tick_house_deficit(dc)
+    # 1 F below at 0.5 F per kWh.
+    assert actor.deficit_kwh == pytest.approx(2.0, abs=0.05)
+    # Never above the max.
+    read(app, actor, "zone1-main-temp", registry.temperature_from_f("zone1-main-temp", 60.0).raw)
+    actor.tick_house_deficit(dc)
+    assert actor.deficit_kwh == 4.0 and emitted[-1].Value == 4000
+
+
+def test_the_heating_forecast_repays_the_deficit_only_when_enabled(sim_weather_app: ScadaApp) -> None:
+    from house_deficit import RSWT_RAISE_MAX_F
+
+    actor, _ = deficit_actor(sim_weather_app)
+    times = [(int(time.time()) // 3600 + 1 + i) * 3600 for i in range(3)]
+    loads = [4.0, 4.0, 4.0]
+    plain = actor.heating_forecast_from(times, loads, 68.0)
+    raised = actor.heating_forecast_from(times, loads, 68.0, deficit_kwh=50.0)
+    assert raised.RswtF[0] == pytest.approx(plain.RswtF[0] + RSWT_RAISE_MAX_F)
+    assert raised.RswtF[1:] == plain.RswtF[1:]
+    assert raised.AvgPowerKw == plain.AvgPowerKw
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_the_forecast_files_the_hours_load_and_the_carry_when_enabled(
+    sim_weather_app: ScadaApp, enabled: bool
+) -> None:
+    app = sim_weather_app
+    actor, _ = deficit_actor(app, enabled=enabled)
+    actor.first_required_energy_update_done = True
+    actor._send_to = lambda dst, payload, src=None: None
+    actor.deficit_kwh = 3.0
+    actor._deficit_carry_kwh = 1.5
+    read(app, actor, HCN.last_hour_dist_energy, 2500)
+    before_s = time.time()
+    async with aiohttp.ClientSession() as session:
+        await actor.get_forecasts(session)
+    hour_end_s = int(before_s) // 3600 * 3600
+    # The sim's forecast starts at the next hour: its load is filed for when that hour ends.
+    assert hour_end_s + 3600 in actor._load_est_kwh_by_hour
+    # Shadow mode leaves the history and the RSWT alone.
+    assert actor.load_history.dist_kwh == [(hour_end_s - 3600, 4.0 if enabled else 2.5)]
+    house = actor.data.heating_forecast
+    lc = actor.data.local_control_heating_forecast
+    assert house is not None and lc is not None
+    plain = actor.heating_forecast_from(list(house.Time), list(house.AvgPowerKw), actor.room_temp_f())
+    assert (house.RswtF[0] > plain.RswtF[0]) is enabled

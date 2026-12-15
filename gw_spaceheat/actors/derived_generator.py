@@ -7,6 +7,7 @@ from enum import StrEnum, auto
 from typing import Callable, Optional, Protocol, Sequence
 from result import Ok, Result
 from datetime import datetime
+from pathlib import Path
 from gwproto import Message
 
 from gwsproto.data_classes.sh_node import ShNode
@@ -29,6 +30,19 @@ from gwsproto.named_types import (
 )
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from heating_curve import LoadHistory, delta_t_f, load_forecast_kwh, room_temp_f, rswt_f
+from house_deficit import (
+    RESET_WINDOW_S,
+    DeficitConfig,
+    HeatCallHistory,
+    carried_deficit_kwh,
+    load_deficit,
+    missing_heat_kwh,
+    raised_rswt_f,
+    rho,
+    save_deficit,
+    should_reset,
+    zone_floor_kwh,
+)
 from scada_app_interface import ScadaAppInterface
 from weather_source import FORECAST_HOURS, ForecastPair
 
@@ -104,11 +118,29 @@ class DerivedGenerator(ShNodeActor):
             "simple-falling-edge-setpoint": self.handle_simple_falling_edge_setpoint,
             "system-model": self.handle_system_model,
             "rolling-dist-energy": self.handle_rolling_dist_energy_input,
+            "house-deficit": self.handle_house_deficit_input,
         }
 
         self.derived_by_input: dict[str, list[DerivedChannel]] = {}
         self.system_models: list[DerivedChannel] = []
         self.rolling_dist_energy_channels: list[DerivedChannel] = []
+        self.house_deficit_channels: list[DerivedChannel] = []
+        self.heat_call_history = HeatCallHistory()
+        self.deficit_config = self._deficit_config()
+        self.deficit_file = Path(f"{self.settings.paths.data_dir}/house_deficit.json")
+        # The deficit now, in distribution kWh: what the hour under way
+        # started with (0 since a reset) plus the heat missing since, counted
+        # up to the minute starting at _deficit_counted_until_s.
+        self.deficit_kwh: float = load_deficit(self.deficit_file, self.services.clock.now()) or 0.0
+        self._deficit_hour_s: int | None = None
+        self._deficit_hour_start_kwh: float = 0.0
+        self._deficit_missing_kwh: float = 0.0
+        self._deficit_counted_until_s: int = 0
+        # The load forecast for each hour under way (heat pump thermal kWh,
+        # not overestimated), and the deficit's change over the hour that
+        # last ended, for the load history.
+        self._load_est_kwh_by_hour: dict[int, float] = {}
+        self._deficit_carry_kwh: float = 0.0
         self._rolling_dist_buffers: dict[str, list[tuple[int, int]]] = {
             ch: [] for ch in ROLLING_DIST_ENERGY_INPUTS
         }
@@ -246,6 +278,18 @@ class DerivedGenerator(ShNodeActor):
                         f"OutputUnit WattHours, not {dc.OutputUnit}"
                     )
                 self.rolling_dist_energy_channels.append(dc)
+            elif dc.Strategy == "house-deficit":
+                if list(dc.InputChannelNames) != [HCN.last_hour_dist_energy]:
+                    raise RuntimeError(
+                        f"House-deficit DerivedChannel '{dc.Name}' must declare "
+                        f"InputChannelNames [{HCN.last_hour_dist_energy!r}]"
+                    )
+                if dc.OutputUnit != Unit.WattHours:
+                    raise RuntimeError(
+                        f"House-deficit DerivedChannel '{dc.Name}' must use "
+                        f"OutputUnit WattHours, not {dc.OutputUnit}"
+                    )
+                self.house_deficit_channels.append(dc)
 
         # 4) Final sanity check: every DerivedChannel must be reachable
         handled = set()
@@ -468,6 +512,7 @@ class DerivedGenerator(ShNodeActor):
         threshold = dc.Parameters.get("Threshold")
 
         value = self.heat_call_value(payload.Value, interp, threshold)
+        self.heat_call_history.record(dc.Name, payload.ScadaReadTimeUnixMs, value)
         heat_call_reading = SingleReading(
             ChannelName=dc.Name,
             Value=value,
@@ -784,6 +829,12 @@ class DerivedGenerator(ShNodeActor):
         while not self._stop_requested:
             self._send(PatInternalWatchdogMessage(src=self.name))
 
+            # Before the forecast, so that the hour that ended is counted
+            # with the load forecast made for it, and the new forecast's
+            # RSWT repays the deficit as it now is.
+            for dc in self.house_deficit_channels:
+                self.tick_house_deficit(dc)
+
             if self.forecast_is_due():
                 await self.get_forecasts(session)
 
@@ -865,6 +916,143 @@ class DerivedGenerator(ShNodeActor):
 
     def handle_rolling_dist_energy_input(self, dc: DerivedChannel, payload: SingleReading | None = None) -> None:
         """Inputs are accumulated in handle_input_reading; emission is periodic."""
+
+    def handle_house_deficit_input(self, dc: DerivedChannel, payload: SingleReading | None = None) -> None:
+        """The deficit reads the distribution energy by minute; emission is periodic."""
+
+    def _deficit_config(self) -> DeficitConfig | None:
+        try:
+            return DeficitConfig.for_zones(self.ops, self.deficit_zone_names())
+        except ValueError as e:
+            self.send_warning("house-deficit-config", f"Not tracking the house deficit: {e}")
+            return None
+
+    def tick_house_deficit(self, dc: DerivedChannel) -> None:
+        """Once per main-loop pass: bring the deficit up to the minute and emit
+        it in Wh. It is what the hour started with plus the heat missing since,
+        or what the zone temperatures say when that is more, and 0 while the
+        zones are satisfied. See house_deficit.py."""
+        config = self.deficit_config
+        if config is None:
+            return
+        now_s = self.services.clock.now()
+        now_ms = int(now_s * 1000)
+        minute_s = int(now_s) // 60 * 60
+        hour_s = int(now_s) // 3600 * 3600
+        # Up to now: the distribution energy's own tick comes later in the loop.
+        self._rolling_dist_integrate_buffers(now_ms)
+        hour_ended = False
+        if self._deficit_hour_s is None:
+            self._deficit_hour_s = hour_s
+            self._deficit_hour_start_kwh = self.deficit_kwh
+            # The minute under way is only partly measured.
+            self._deficit_counted_until_s = minute_s + 60
+        elif hour_s > self._deficit_hour_s:
+            hour_ended = True
+            self._count_missing_heat(hour_s)
+            self._deficit_carry_kwh = self._hour_carry_kwh(hour_s - 3600, config)
+        else:
+            self._count_missing_heat(minute_s)
+
+        deficit = min(config.max_kwh, max(0.0, self._deficit_hour_start_kwh + self._deficit_missing_kwh))
+        if should_reset(self.zone_heat_call_fractions(now_ms - RESET_WINDOW_S * 1000, now_ms)):
+            if self.deficit_kwh > 0:
+                self.log(f"House deficit reset from {round(self.deficit_kwh, 2)} kWh: no zone in heat call")
+            deficit = 0.0
+            self._deficit_hour_start_kwh = 0.0
+            self._deficit_missing_kwh = 0.0
+            if hour_ended:
+                # The zones took all the heat they wanted: the distribution
+                # energy is the load, and the load history takes it as it is.
+                self._deficit_carry_kwh = 0.0
+        else:
+            floor_kwh = zone_floor_kwh(self.zone_below_setpoint_f(), config.k_by_zone(self.deficit_zone_names()))
+            deficit = min(config.max_kwh, max(deficit, floor_kwh))
+
+        if hour_ended:
+            self.log(
+                f"House deficit over the last hour: {round(self._deficit_hour_start_kwh, 2)} -> "
+                f"{round(deficit, 2)} kWh (missing heat {round(self._deficit_missing_kwh, 2)} kWh)"
+            )
+            self._deficit_hour_s = hour_s
+            self._deficit_hour_start_kwh = deficit
+            self._deficit_missing_kwh = 0.0
+            self._count_missing_heat(minute_s)
+            self._load_est_kwh_by_hour = {
+                h: kwh for h, kwh in self._load_est_kwh_by_hour.items() if h >= hour_s - 3600
+            }
+        # It moves a little every minute; the file is written per 0.1 kWh.
+        if round(deficit, 1) != round(self.deficit_kwh, 1):
+            save_deficit(self.deficit_file, deficit, now_s)
+        self.deficit_kwh = deficit
+        self.emit_derived(
+            SingleReading(ChannelName=dc.Name, Value=round(deficit * 1000), ScadaReadTimeUnixMs=now_ms)
+        )
+
+    def _count_missing_heat(self, until_s: int) -> None:
+        """Add the heat missing over the minutes not yet counted, up to ``until_s``."""
+        if until_s <= self._deficit_counted_until_s:
+            return
+        self._deficit_missing_kwh += missing_heat_kwh(
+            self._deficit_counted_until_s,
+            until_s,
+            self._load_est_kwh_by_hour,
+            self._rolling_dist_minute_wh,
+            rho(self.ops.HeatingCurve),
+        )
+        self._deficit_counted_until_s = until_s
+
+    def _hour_carry_kwh(self, hour_start_s: int, config: DeficitConfig) -> float:
+        """The deficit's change over the hour starting at ``hour_start_s``, which
+        update_load_history adds back to its distribution energy: from the load
+        forecast made for it and the distribution energy measured over it, 0
+        when either is missing."""
+        load_est_kwh = self._load_est_kwh_by_hour.get(hour_start_s)
+        dist_wh = self.data.latest_value(HCN.last_hour_dist_energy)
+        if load_est_kwh is None or dist_wh is None:
+            return 0.0
+        start_kwh = self._deficit_hour_start_kwh
+        return carried_deficit_kwh(
+            start_kwh, load_est_kwh, dist_wh / 1000, rho(self.ops.HeatingCurve), config.max_kwh
+        ) - start_kwh
+
+    def deficit_zone_names(self) -> list[str]:
+        """The layout's zones in its order, which DeficitKFPerKwhList follows."""
+        return [zone.Name for zone in self.layout.hydronic.Zones]
+
+    def zone_heat_call_fractions(self, start_ms: int, end_ms: int) -> dict[str, float | None]:
+        """Each zone's share of [start_ms, end_ms] in heat call: the most of
+        its circuits'; None when no circuit's history covers the window."""
+        fractions: dict[str, float | None] = {}
+        for zone in self.layout.hydronic.Zones:
+            known: list[float] = []
+            for circuit in self.layout.hydronic.ZoneCallCircuits:
+                if circuit.ServesZone != zone.Name:
+                    continue
+                try:
+                    channel = self.layout.heat_call_channel(circuit)
+                except ValueError:
+                    continue
+                fraction = self.heat_call_history.fraction(channel, start_ms, end_ms)
+                if fraction is not None:
+                    known.append(fraction)
+            fractions[zone.Name] = max(known) if known else None
+        return fractions
+
+    def zone_below_setpoint_f(self) -> dict[str, float]:
+        """Each zone's setpoint less its temperature, read on its primary
+        circuit; zones missing either are left out."""
+        circuits = {c.CircuitPosition: c for c in self.layout.hydronic.ZoneCallCircuits}
+        below: dict[str, float] = {}
+        for zone in self.layout.hydronic.Zones:
+            circuit = circuits[zone.PrimaryCircuitPosition]
+            if circuit.TempChannelName is None or circuit.SetpointChannelName is None:
+                continue
+            temperature = self.channel_temperature(circuit.TempChannelName)
+            setpoint = self.channel_temperature(circuit.SetpointChannelName)
+            if temperature is not None and setpoint is not None:
+                below[zone.Name] = setpoint.f - temperature.f
+        return below
 
     def tick_rolling_dist_energy(self, dc: DerivedChannel) -> None:
         now_ms = int(self.services.clock.now() * 1000)
@@ -1243,6 +1431,13 @@ class DerivedGenerator(ShNodeActor):
             self.load_history.dist_kwh,
             self.load_history.oat_f,
         )
+        # The load forecast for the hour under way and the next, which the
+        # house deficit's missing heat is counted with. A forecast may start
+        # at the next hour; the hour under way then keeps the forecast made
+        # for it an hour ago.
+        for start_s, kwh in zip(weather.time, load_kwh):
+            if start_s <= hour_end_s + 3600:
+                self._load_est_kwh_by_hour[start_s] = kwh
         ahead = [i for i, t in enumerate(weather.time) if t > now_s][:FORECAST_HOURS]
         times = [weather.time[i] for i in ahead]
         load_kwh = [load_kwh[i] for i in ahead]
@@ -1250,7 +1445,10 @@ class DerivedGenerator(ShNodeActor):
 
         # The house as forecast goes to the LTN for record-keeping; local
         # control's copy carries the overestimation.
-        hf = self.heating_forecast_from(times, load_kwh, t_room_f)
+        repaid_kwh = (
+            self.deficit_kwh if self.deficit_config is not None and self.deficit_config.enabled else 0.0
+        )
+        hf = self.heating_forecast_from(times, load_kwh, t_room_f, deficit_kwh=repaid_kwh)
         self.data.heating_forecast = hf
         self.data.local_control_heating_forecast = self.heating_forecast_from(
             times, [round(x * boost, 2) for x in load_kwh], t_room_f
@@ -1271,15 +1469,19 @@ class DerivedGenerator(ShNodeActor):
         )
 
     def heating_forecast_from(
-        self, times: list[int], load_kwh: list[float], t_room_f: float
+        self, times: list[int], load_kwh: list[float], t_room_f: float, deficit_kwh: float = 0.0
     ) -> HeatingForecast:
         """The 24-hour heating forecast for a load forecast: the required
-        supply temperature and its delta-T for each hour's load. The weather
-        word carries no id, so the WeatherUid heating.forecast requires is
-        fresh per forecast; the next heating.forecast version retires the
-        field."""
+        supply temperature and its delta-T for each hour's load. With a house
+        deficit, the first hour's RSWT also repays it, at most
+        RSWT_RAISE_MAX_F above the load's (house_deficit.raised_rswt_f); the
+        power stays the load. The weather word carries no id, so the
+        WeatherUid heating.forecast requires is fresh per forecast; the next
+        heating.forecast version retires the field."""
         curve = self.ops.HeatingCurve
         required_swt = [round(rswt_f(curve, x, t_room_f), 2) for x in load_kwh]
+        if deficit_kwh > 0 and required_swt:
+            required_swt[0] = round(raised_rswt_f(curve, load_kwh[0], deficit_kwh, t_room_f), 2)
         return HeatingForecast(
             FromGNodeAlias=self.layout.scada_g_node_alias,
             Time=times[:24],
@@ -1291,11 +1493,16 @@ class DerivedGenerator(ShNodeActor):
 
     def update_load_history(self, hour_end_s: int) -> None:
         """The last four hours of distribution energy and outdoor temperature."""
-        self.load_history.update(
-            hour_end_s,
-            self.data.latest_value(HCN.last_hour_dist_energy),
-            self.weather_forecast,
-        )
+        # While the house carries a deficit, the distribution energy is less
+        # than the house lost; with the deficit enabled, the history takes
+        # what it lost (the carry's change added back), so the load forecast
+        # does not follow the under-heating down. The carry is 0 when the
+        # zones are satisfied: the distribution energy is then the load.
+        dist_wh = self.data.latest_value(HCN.last_hour_dist_energy)
+        enabled = self.deficit_config is not None and self.deficit_config.enabled
+        if dist_wh is not None and enabled and self._deficit_carry_kwh:
+            dist_wh = dist_wh + self._deficit_carry_kwh * 1000
+        self.load_history.update(hour_end_s, dist_wh, self.weather_forecast)
         self.log(f"Dist energy, last 4 hours (hour, kWh): {self.load_history.dist_kwh}")
         self.log(f"OAT, last 4 hours (hour, °F): {self.load_history.oat_f}")
 
