@@ -95,7 +95,9 @@ def build(**overrides):
         created_ms=NOW_S * 1000,
     )
     kwargs.update(overrides)
-    kwargs.setdefault("deficit_config", DeficitConfig.from_ops(kwargs["ops"]))
+    # Not setdefault: from_ops raises on a malformed word, also when a config is passed.
+    if "deficit_config" not in kwargs:
+        kwargs["deficit_config"] = DeficitConfig.from_ops(kwargs["ops"])
     if "prices" not in kwargs:
         kwargs["prices"] = price_forecast(first_slot_s=kwargs["start_unix_s"])
     return build_flo_params(**kwargs)
