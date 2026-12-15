@@ -31,7 +31,7 @@ from gwsproto.named_types import (
     UsableEnergyLayered
 )
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
-from heating_curve import LoadHistory, delta_t_f, load_forecast_kwh, room_temp_f, rswt_f
+from heating_curve import LoadHistory, delta_t_f, load_forecast_kwh, room_temp_f, rswt_f, warmest_setpoint_f
 from house_deficit import (
     RESET_WINDOW_S,
     DeficitConfig,
@@ -1464,13 +1464,14 @@ class DerivedGenerator(ShNodeActor):
 
         # The house as forecast goes to the LTN for record-keeping; local
         # control's copy carries the overestimation.
+        setpoint_f = self.warmest_zone_setpoint_f()
         repaid_kwh = (
             self.deficit_kwh if self.deficit_config is not None and self.deficit_config.enabled else 0.0
         )
-        hf = self.heating_forecast_from(times, load_kwh, t_room_f, deficit_kwh=repaid_kwh)
+        hf = self.heating_forecast_from(times, load_kwh, setpoint_f, deficit_kwh=repaid_kwh)
         self.data.heating_forecast = hf
         self.data.local_control_heating_forecast = self.heating_forecast_from(
-            times, [round(x * boost, 2) for x in load_kwh], t_room_f
+            times, [round(x * boost, 2) for x in load_kwh], setpoint_f
         )
         self.data.first_forecast.set()
         self._send_to(self.ltn, hf)
@@ -1488,7 +1489,7 @@ class DerivedGenerator(ShNodeActor):
         )
 
     def heating_forecast_from(
-        self, times: list[int], load_kwh: list[float], t_room_f: float, deficit_kwh: float = 0.0
+        self, times: list[int], load_kwh: list[float], setpoint_f: float, deficit_kwh: float = 0.0
     ) -> HeatingForecast:
         """The 24-hour heating forecast for a load forecast: the required
         supply temperature and its delta-T for each hour's load. With a house
@@ -1498,9 +1499,9 @@ class DerivedGenerator(ShNodeActor):
         WeatherUid heating.forecast requires is fresh per forecast; the next
         heating.forecast version retires the field."""
         curve = self.ops.HeatingCurve
-        required_swt = [round(rswt_f(curve, x, t_room_f), 2) for x in load_kwh]
+        required_swt = [round(rswt_f(curve, x, setpoint_f), 2) for x in load_kwh]
         if deficit_kwh > 0 and required_swt:
-            required_swt[0] = round(raised_rswt_f(curve, load_kwh[0], deficit_kwh, t_room_f), 2)
+            required_swt[0] = round(raised_rswt_f(curve, load_kwh[0], deficit_kwh, setpoint_f), 2)
         return HeatingForecast(
             FromGNodeAlias=self.layout.scada_g_node_alias,
             Time=times[:24],
@@ -1526,7 +1527,7 @@ class DerivedGenerator(ShNodeActor):
         self.log(f"OAT, last 4 hours (hour, °F): {self.load_history.oat_f}")
 
     def room_temp_f(self) -> float:
-        """The average of the zones' temperatures, read on each zone's
+        """The warmest of the zones' temperatures, read on each zone's
         primary circuit, or the heating curve's DdRoomTempF."""
         circuits = {c.CircuitPosition: c for c in self.layout.hydronic.ZoneCallCircuits}
         zone_temps_f: list[float] = []
@@ -1538,6 +1539,18 @@ class DerivedGenerator(ShNodeActor):
         t_room_f, note = room_temp_f(zone_temps_f, float(self.ops.HeatingCurve.DdRoomTempF))
         self.log(note)
         return t_room_f
+
+    def warmest_zone_setpoint_f(self) -> float:
+        """The warmest of the zones' setpoints, read on each zone's primary
+        circuit, or the heating curve's DdRoomTempF."""
+        circuits = {c.CircuitPosition: c for c in self.layout.hydronic.ZoneCallCircuits}
+        setpoints_f: list[float] = []
+        for zone in self.layout.hydronic.Zones:
+            channel = circuits[zone.PrimaryCircuitPosition].SetpointChannelName
+            setpoint = None if channel is None else self.channel_temperature(channel)
+            if setpoint is not None:
+                setpoints_f.append(round(setpoint.f, 1))
+        return warmest_setpoint_f(setpoints_f, float(self.ops.HeatingCurve.DdRoomTempF))
 
     def required_swt_f(self, forecast: HeatingForecast | None = None) -> float:
         """The supply temperature the forecast's counted on-peak hours

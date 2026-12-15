@@ -191,6 +191,7 @@ def build_flo_params(
     store: StoreState,
     buffer_available_kwh: float,
     t_room_f: float,
+    setpoint_f: float,
     last_four_dist_kwh: Sequence[HistoryEntry],
     last_four_oat_f: Sequence[HistoryEntry],
     g_node_alias: str,
@@ -214,7 +215,7 @@ def build_flo_params(
     )
     load = load_forecast_kwh(ops.HeatingCurve, weather, t_room_f, last_four_dist_kwh, last_four_oat_f)
     load_adjusted = adjust_load_for_buffer(load, buffer_available_kwh)
-    rswt = [round(rswt_f(ops.HeatingCurve, x, t_room_f), 2) for x in load]
+    rswt = [round(rswt_f(ops.HeatingCurve, x, setpoint_f), 2) for x in load]
     tanks_modeled = water_store.TotalStoreTanks if storage_mode is SeasonalStorageMode.AllTanks else 1
     return FloParams(
         GNodeAlias=g_node_alias,

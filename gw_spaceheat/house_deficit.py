@@ -169,12 +169,12 @@ def should_reset(zone_fractions: Mapping[str, Optional[float]]) -> bool:
     )
 
 
-def raised_rswt_f(curve: HeatingCurve, load_kwh: float, deficit_kwh: float, t_room_f: float) -> float:
+def raised_rswt_f(curve: HeatingCurve, load_kwh: float, deficit_kwh: float, setpoint_f: float) -> float:
     """The RSWT that also repays the deficit: the curve's RSWT for the load
     plus rho times the deficit (heat pump thermal kWh), never more than
     RSWT_RAISE_MAX_F above the load's own RSWT."""
-    plain = rswt_f(curve, load_kwh, t_room_f)
-    raised = rswt_f(curve, load_kwh + rho(curve) * max(0.0, deficit_kwh), t_room_f)
+    plain = rswt_f(curve, load_kwh, setpoint_f)
+    raised = rswt_f(curve, load_kwh + rho(curve) * max(0.0, deficit_kwh), setpoint_f)
     return min(raised, plain + RSWT_RAISE_MAX_F)
 
 

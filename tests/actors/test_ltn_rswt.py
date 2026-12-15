@@ -5,7 +5,7 @@ import pytest
 
 from actors.ltn.ltn import Ltn
 from heating_curve import LoadHistory, delta_t_f, load_forecast_kwh, rswt_f
-from tests.actors.test_flo_request import AVERAGE_ZONE_TEMP_F, live_pair, ops
+from tests.actors.test_flo_request import AVERAGE_ZONE_TEMP_F, WARMEST_SETPOINT_F, live_pair, ops
 from tests.actors.test_ltn_flo_exchange import ltn_with_stubs
 from weather_source import utc_seconds
 
@@ -26,6 +26,7 @@ def ltn_at(monkeypatch: pytest.MonkeyPatch, now_s: float) -> Ltn:
     monkeypatch.setattr(Ltn, "plant_clock", property(lambda self: PinnedClock(now_s)))
     ltn.weather_forecast = live_pair()
     ltn.average_zone_temp_f = AVERAGE_ZONE_TEMP_F
+    ltn.warmest_setpoint_f = WARMEST_SETPOINT_F
     ltn.load_history = LoadHistory()
     for hour_end_s in (FORECAST_START_S - HOUR_S, FORECAST_START_S):
         ltn.load_history.update(hour_end_s, 2500, ltn.weather_forecast)
@@ -42,7 +43,7 @@ async def test_the_ltns_rswt_is_the_curves_rswt_for_the_next_hours_load(monkeypa
     )[0]
     assert load > 0
     rswt = await ltn.get_RSWT()
-    assert rswt == rswt_f(curve, load, AVERAGE_ZONE_TEMP_F)
+    assert rswt == rswt_f(curve, load, WARMEST_SETPOINT_F)
 
 
 @pytest.mark.asyncio

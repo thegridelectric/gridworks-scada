@@ -45,6 +45,7 @@ START_S = utc_seconds("2026-10-18T22:00:00Z")
 NOW_S = START_S - 1200
 STORE = StoreState(top_f=160.0, middle_f=130.0, bottom_f=95.0, thermocline1=2, thermocline2=5, hp_on=False)
 AVERAGE_ZONE_TEMP_F = 68.0
+WARMEST_SETPOINT_F = 70.0
 
 
 def price_forecast(hours: int = HORIZON, first_slot_s: int = START_S) -> PriceForecast:
@@ -88,6 +89,7 @@ def build(**overrides):
         store=STORE,
         buffer_available_kwh=0.0,
         t_room_f=AVERAGE_ZONE_TEMP_F,
+        setpoint_f=WARMEST_SETPOINT_F,
         last_four_dist_kwh=[],
         last_four_oat_f=[],
         g_node_alias=ALIAS,
@@ -176,7 +178,7 @@ def test_the_rswt_list_is_the_curves_rswt_for_each_hours_load() -> None:
     params = build()
     curve = ops().HeatingCurve
     assert params.RswtFList == [
-        round(rswt_f(curve, x, AVERAGE_ZONE_TEMP_F), 2) for x in params.LoadKwhList
+        round(rswt_f(curve, x, WARMEST_SETPOINT_F), 2) for x in params.LoadKwhList
     ]
 
 

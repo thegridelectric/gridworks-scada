@@ -692,7 +692,7 @@ async def test_only_local_control_reads_the_overestimated_load(sim_weather_app: 
 
 def test_the_room_temperature_is_read_on_each_zones_primary_circuit(sim_weather_app: ScadaApp) -> None:
     """Before any zone reads, the heating curve's DdRoomTempF; once a zone's
-    primary-circuit sensor has a value, the average of the zones."""
+    primary-circuit sensor has a value, the warmest of the zones."""
     app = sim_weather_app
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
@@ -1052,5 +1052,5 @@ async def test_the_forecast_files_the_hours_load_and_the_carry_when_enabled(
     house = actor.data.heating_forecast
     lc = actor.data.local_control_heating_forecast
     assert house is not None and lc is not None
-    plain = actor.heating_forecast_from(list(house.Time), list(house.AvgPowerKw), actor.room_temp_f())
+    plain = actor.heating_forecast_from(list(house.Time), list(house.AvgPowerKw), actor.warmest_zone_setpoint_f())
     assert (house.RswtF[0] > plain.RswtF[0]) is enabled

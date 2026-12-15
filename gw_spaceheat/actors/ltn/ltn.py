@@ -95,6 +95,7 @@ from heating_curve import (
     delta_t_f,
     load_forecast_kwh,
     room_temp_f,
+    warmest_setpoint_f,
     rswt_f,
 )
 from house_deficit import DeficitConfig, carried_deficit_kwh, rho
@@ -676,6 +677,7 @@ class Ltn(PrimeActor):
         t, m, b, th1, th2 = result
 
         self.average_zone_temp_f = await self.average_house_temperature_f()
+        self.warmest_setpoint_f = self.warmest_zone_setpoint_f()
         deficit_kwh = self.house_deficit_kwh()
         self.update_load_history(slot_start_s, self.deficit_carry_kwh(slot_start_s))
         load_est_kwh = self.first_hour_load_kwh()
@@ -693,6 +695,7 @@ class Ltn(PrimeActor):
                 store=StoreState(t, m, b, th1, th2, hp_on=not self.hp_is_off),
                 buffer_available_kwh=buffer_available_kwh,
                 t_room_f=self.average_zone_temp_f,
+                setpoint_f=self.warmest_setpoint_f,
                 last_four_dist_kwh=self.load_history.dist_kwh,
                 last_four_oat_f=self.load_history.oat_f,
                 g_node_alias=self.g_node_alias,
@@ -984,7 +987,7 @@ class Ltn(PrimeActor):
             rhp = load_forecast_kwh(
                 curve, weather, self.average_zone_temp_f, self.load_history.dist_kwh, self.load_history.oat_f
             )[0]
-            rswt = rswt_f(curve, rhp, self.average_zone_temp_f)
+            rswt = rswt_f(curve, rhp, self.warmest_setpoint_f)
             deltaT = delta_t_f(curve, rswt)
             if minus_deltaT:
                 return rswt - deltaT
@@ -1220,6 +1223,10 @@ class Ltn(PrimeActor):
         average_temp, note = room_temp_f(list(zone_temps.values()), float(self.ops.HeatingCurve.DdRoomTempF))
         self.log(note)
         return average_temp
+
+    def warmest_zone_setpoint_f(self) -> float:
+        _, _, setpoints, _ = self._get_zone_info()
+        return warmest_setpoint_f(list(setpoints.values()), float(self.ops.HeatingCurve.DdRoomTempF))
 
     async def get_weather(self, session: aiohttp.ClientSession) -> None:
         """The forecast pair from the app's weather source."""
