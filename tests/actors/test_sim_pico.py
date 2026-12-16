@@ -188,8 +188,8 @@ def test_pico_cycler_tracks_the_sim_btu_pico(btu: ApiBtuMeter) -> None:
 def test_a_sim_btu_meter_leaves_out_a_channel_the_layout_disables() -> None:
     app = make_app("nolan")
     a = app.get_communicator_as_type("secondary-btu", ApiBtuMeter)
-    assert a is not None and a.ct_channel is not None
-    disabled = a.ct_channel.Name
+    assert a is not None and a.ct_channels
+    disabled = a.ct_channels[0].Name
     assert a.layout.channel_disabled(disabled)
     sent = capture_sends(a)
 

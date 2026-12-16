@@ -125,6 +125,7 @@ from sema_snapshot.sema.types.pico_btu_meter_component_gt import PicoBtuMeterCom
 from sema_snapshot.sema.types.pico_flow_module_component_gt import (
     PicoFlowModuleComponentGt,
 )
+from sema_snapshot.sema.types.pico_heartbeat import PicoHeartbeat
 from sema_snapshot.sema.types.pico_tank_module_component_gt import (
     PicoTankModuleComponentGt,
 )
@@ -302,6 +303,7 @@ __all__ = [
     "OperationalParams",
     "PicoBtuMeterComponentGt",
     "PicoFlowModuleComponentGt",
+    "PicoHeartbeat",
     "PicoTankModuleComponentGt",
     "PowerWatts",
     "PriceComponent",

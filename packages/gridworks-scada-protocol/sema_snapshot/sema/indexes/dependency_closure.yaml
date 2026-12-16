@@ -45,10 +45,12 @@ types:
       types: []
       versionless_types: []
   async.btu.params:
-    '100':
+    '120':
       enums:
       - pico.board.variant:000
       formats:
+      - firmware.commit
+      - mac.address
       - positive.float
       - positive.int
       - spaceheat.name
@@ -1539,6 +1541,7 @@ types:
       formats:
       - pascal.case
       - positive.float
+      - positive.int
       - spaceheat.name
       - uuid4.str
       types: []
@@ -1553,6 +1556,14 @@ types:
       - pascal.case
       - spaceheat.name
       - uuid4.str
+      types: []
+      versionless_types: []
+  pico.heartbeat:
+    '001':
+      enums:
+      - pico.reset.cause:000
+      formats:
+      - non.negative.int
       types: []
       versionless_types: []
   pico.tank.module.component.gt:

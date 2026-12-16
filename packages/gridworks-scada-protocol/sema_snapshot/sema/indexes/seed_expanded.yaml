@@ -1,13 +1,13 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-14T14:11:12Z'
+  generated_at: '2026-12-16T17:30:45Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
 - ads111x.based.component.gt:000
 - ads111x.based.device.type.gt:000
 - analog.dispatch:000
-- async.btu.params:100
+- async.btu.params:120
 - baseurl.failure.alert:100
 - bid:000
 - capture.tuning:000
@@ -113,6 +113,7 @@ initial_targets:
 - new.command.tree:004
 - pico.btu.meter.component.gt:000
 - pico.flow.module.component.gt:001
+- pico.heartbeat:001
 - pico.tank.module.component.gt:012
 - power.watts:000
 - price.quantity.unitless:001
@@ -236,6 +237,8 @@ worklist:
   formats:
     decimal.digit:
       path: definitions/formats/decimal.digit.yaml
+    firmware.commit:
+      path: definitions/formats/firmware.commit.yaml
     git.commit:
       path: definitions/formats/git.commit.yaml
     handle.name:
@@ -475,6 +478,9 @@ worklist:
     pico.cycler.state:
       '000':
         path: definitions/enums/pico.cycler.state/000.yaml
+    pico.reset.cause:
+      '000':
+        path: definitions/enums/pico.reset.cause/000.yaml
     price.component.name:
       '000':
         path: definitions/enums/price.component.name/000.yaml
@@ -573,8 +579,8 @@ worklist:
       '000':
         path: definitions/types/analog.dispatch/000.yaml
     async.btu.params:
-      '100':
-        path: definitions/types/async.btu.params/100.yaml
+      '120':
+        path: definitions/types/async.btu.params/120.yaml
     baseurl.failure.alert:
       '100':
         path: definitions/types/baseurl.failure.alert/100.yaml
@@ -917,6 +923,9 @@ worklist:
     pico.flow.module.component.gt:
       '001':
         path: definitions/types/pico.flow.module.component.gt/001.yaml
+    pico.heartbeat:
+      '001':
+        path: definitions/types/pico.heartbeat/001.yaml
     pico.tank.module.component.gt:
       '012':
         path: definitions/types/pico.tank.module.component.gt/012.yaml

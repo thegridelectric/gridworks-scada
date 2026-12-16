@@ -122,6 +122,7 @@ from gwsproto.named_types.nolan_layout import NolanLayout
 from gwsproto.named_types.nolan_family_params import NolanFamilyParams
 from gwsproto.named_types.no_new_contract_warning import NoNewContractWarning
 from gwsproto.named_types.operational_params import OperationalParams
+from gwsproto.named_types.pico_heartbeat import PicoHeartbeat
 from gwsproto.named_types.pico_btu_meter_component_gt import PicoBtuMeterComponentGt
 from gwsproto.named_types.pico_comms_params import PicoCommsParams
 from gwsproto.named_types.pico_flow_module_component_gt import PicoFlowModuleComponentGt
@@ -320,6 +321,7 @@ __all__ = [
     "NolanLayout",
     "NolanFamilyParams",
     "OperationalParams",
+    "PicoHeartbeat",
     "PicoBtuMeterComponentGt",
     "PicoCommsParams",
     "PicoFlowModuleComponentGt",

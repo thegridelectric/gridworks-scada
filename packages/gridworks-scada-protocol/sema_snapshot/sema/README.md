@@ -32,6 +32,7 @@ Staging words in this snapshot:
 - type ads.channel.config:000
 - type ads111x.based.component.gt:000
 - type ads111x.based.device.type.gt:000
+- type async.btu.params:120
 - type capture.tuning:000
 - type device.component.gt:000
 - type dfr.config:000
@@ -78,6 +79,7 @@ Staging words in this snapshot:
 - type new.command.tree:004
 - type pico.btu.meter.component.gt:000
 - type pico.flow.module.component.gt:001
+- type pico.heartbeat:001
 - type pico.tank.module.component.gt:012
 - type scada.board.component.gt:000
 - type scada.control.capabilities:004

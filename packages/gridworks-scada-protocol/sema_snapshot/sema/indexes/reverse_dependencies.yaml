@@ -699,7 +699,7 @@ enums:
   pico.board.variant:
     '000':
       used_by:
-      - async.btu.params:100
+      - async.btu.params:120
       - pico.btu.meter.component.gt:000
       - pico.flow.module.component.gt:001
       - pico.tank.module.component.gt:012
@@ -708,6 +708,10 @@ enums:
     '000':
       used_by:
       - gw.command.interface:001
+  pico.reset.cause:
+    '000':
+      used_by:
+      - pico.heartbeat:001
   price.component.name:
     '000':
       used_by:
@@ -802,6 +806,9 @@ formats:
   decimal.digit:
     used_by:
     - slow.contract.heartbeat:002
+  firmware.commit:
+    used_by:
+    - async.btu.params:120
   git.commit:
     used_by:
     - flo.recommendation:003
@@ -881,6 +888,7 @@ formats:
     - gw.weather.channel.gt:002
   mac.address:
     used_by:
+    - async.btu.params:120
     - hubitat.gt:000
   market.slot.name:
     used_by:
@@ -930,6 +938,7 @@ formats:
     - i2c.write.bit:000
     - i2c.write.byte:000
     - i2c.write.reg:001
+    - pico.heartbeat:001
     - scada.board.component.gt:000
     - zero.ten.power.on:000
   pascal.case:
@@ -973,7 +982,7 @@ formats:
     - web.server.component.gt:001
   positive.float:
     used_by:
-    - async.btu.params:100
+    - async.btu.params:120
     - gw.operational.params:000
     - hp.control.box.device.type.gt:000
     - hp.device.type.gt:000
@@ -987,7 +996,7 @@ formats:
     used_by:
     - ads.channel.config:000
     - ads111x.based.device.type.gt:000
-    - async.btu.params:100
+    - async.btu.params:120
     - capture.tuning:000
     - derived.channel.gt:003
     - dfr.config:000
@@ -1025,6 +1034,7 @@ formats:
     - i2c.thermistor.interface.capability:000
     - i2c.thermistor.reader.component.gt:000
     - i2c.write.reg:001
+    - pico.btu.meter.component.gt:000
     - pico.tank.module.component.gt:012
     - report:003
     - sim.pico.btu.meter.component.gt:000
@@ -1043,7 +1053,7 @@ formats:
     used_by:
     - ads.channel.config:000
     - analog.dispatch:000
-    - async.btu.params:100
+    - async.btu.params:120
     - baseurl.failure.alert:100
     - capture.tuning:000
     - channel.readings:002

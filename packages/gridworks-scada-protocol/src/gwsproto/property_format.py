@@ -281,6 +281,31 @@ def is_left_right_dot(candidate: str) -> str:
 MAC_REGEX = re.compile("[0-9a-f]{2}([-:]?)[0-9a-f]{2}(\\1[0-9a-f]{2}){4}$")
 
 
+FIRMWARE_COMMIT_PATTERN = re.compile(r"^([0-9a-f]{40}(-dirty)?|unstamped)$")
+MAC_ADDRESS_PATTERN = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+
+
+def is_firmware_commit(v: str) -> str:
+    if not isinstance(v, str):
+        raise ValueError(f"<{v}>: firmware.commit must be a string.")
+    if not FIRMWARE_COMMIT_PATTERN.fullmatch(v):
+        raise ValueError(
+            f"<{v}>: Fails firmware.commit format (a 40-character lowercase "
+            "git hash, optionally suffixed -dirty, or the literal unstamped)."
+        )
+    return v
+
+
+def is_mac_address(v: str) -> str:
+    if not isinstance(v, str):
+        raise ValueError(f"<{v}>: mac.address must be a string.")
+    if not MAC_ADDRESS_PATTERN.fullmatch(v):
+        raise ValueError(
+            f"<{v}>: Fails mac.address format (six lowercase hex octet pairs, colon-separated)."
+        )
+    return v
+
+
 def has_mac_address_format(mac_str: str) -> bool:
     return bool(MAC_REGEX.match(mac_str.lower()))
 
@@ -431,6 +456,7 @@ def is_market_slot_name(v: str) -> str:
 
 Bit = Annotated[int, BeforeValidator(is_bit)]
 DecimalDigit = Annotated[StrictInt, Field(ge=0, le=9)]
+FirmwareCommit = Annotated[str, BeforeValidator(is_firmware_commit)]
 GitCommit = Annotated[str, BeforeValidator(is_git_commit)]
 HandleName = Annotated[str, BeforeValidator(is_handle_name)]
 HexChar = Annotated[str, BeforeValidator(is_hex_char)]
@@ -444,6 +470,7 @@ MonthNumber = Annotated[int, BeforeValidator(is_month_number)]
 MonthWeekdayOrdinal = Annotated[int, BeforeValidator(is_month_weekday_ordinal)]
 NonEmptyString = Annotated[str, BeforeValidator(is_non_empty_string)]
 LowercaseTokenStr = Annotated[str, BeforeValidator(is_lowercase_token)]
+MacAddress = Annotated[str, BeforeValidator(is_mac_address)]
 MarketSlotName = Annotated[str, BeforeValidator(is_market_slot_name)]
 NonNegativeInt = Annotated[int, BeforeValidator(is_non_negative_int)]
 PascalCase = Annotated[str, BeforeValidator(is_pascal_case)]
