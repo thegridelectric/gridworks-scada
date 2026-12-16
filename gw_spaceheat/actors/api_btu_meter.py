@@ -19,7 +19,8 @@ from gwsproto.enums import DeviceType, PicoBoardVariant, SimDeviceType
 from gwsproto.names.core.node_names import ScadaWeb
 from gwsproto.named_types import (
     AsyncBtuParams, ChannelFlatlined, Glitch,
-    MultichannelSnapshot, PicoMissing, SyncedReadings
+    MultichannelSnapshot, PicoBtuMeterComponentGt, PicoHeartbeat, PicoMissing,
+    SimPicoBtuMeterComponentGt, SyncedReadings
 )
 from plant import PlantReadings, SensorSource
 from result import Ok, Result
@@ -83,6 +84,12 @@ class ApiBtuMeter(PicoActorBase):
             path="/" + self.multichannel_snapshot_path,
             handler=self._handle_multichannel_snapshot_post,
         )
+        self._services.add_web_route(
+            server_name=ScadaWeb.DEFAULT_SERVER_NAME,
+            method="POST",
+            path="/" + self.pico_heartbeat_path,
+            handler=self._handle_pico_heartbeat_post,
+        )
         self.pico_uid = self._component.gt.HwUid
         self.refused_posts = RefusedPosts(self)
         # One Warning a day per channel for a thermistor that reads
@@ -102,19 +109,18 @@ class ApiBtuMeter(PicoActorBase):
                 self.flow_channel.Name
             ].CapturePeriodS
         )
-        self.hot_temp_channel = self.layout.channel(self._component.gt.HotChannelName)
-        self.cold_temp_channel = self.layout.channel(self._component.gt.ColdChannelName)
-        # CT channel is optional
-        self.ct_channel = None
-        if self._component.gt.CtChannelName:
-            self.ct_channel = self.layout.channel(self._component.gt.CtChannelName)
+        # The thermistor and CT channels are optional: a Gw101 may run as a
+        # flow-only meter, with or without a CT.
+        thermistors = [self.layout.channel(name) for name in self.thermistor_channel_names()]
+        self.hot_temp_channel = thermistors[0] if thermistors else None
+        self.cold_temp_channel = thermistors[1] if thermistors else None
+        self.ct_channels = [self.layout.channel(name) for name in self.ct_channel_names()]
+        self.sensor_channels = thermistors + self.ct_channels
         # The channels this actor reads, reports and alerts on: the
         # component's, less the disabled ones.
         self.enabled_channel_names: set[str] = set(
             self.layout.enabled_channel_names(
-                ch.Name
-                for ch in (self.flow_channel, self.hot_temp_channel, self.cold_temp_channel, self.ct_channel)
-                if ch is not None
+                ch.Name for ch in [self.flow_channel, *self.sensor_channels]
             )
         )
         self.channel_liveness: dict[str, PicoLiveness] = {
@@ -134,6 +140,30 @@ class ApiBtuMeter(PicoActorBase):
                 ],
                 self.take_from_plant,
             )
+
+    def thermistor_channel_names(self) -> list[str]:
+        """The hot and cold channels, when the pico reads its thermistors."""
+        gt = self._component.gt
+        if isinstance(gt, PicoBtuMeterComponentGt) and not gt.ReadTemps:
+            return []
+        assert gt.HotChannelName is not None and gt.ColdChannelName is not None
+        return [gt.HotChannelName, gt.ColdChannelName]
+
+    def ct_channel_names(self) -> list[str]:
+        """The CT's channels: fundamental and plain RMS current from a pico,
+        the volts channel of a simulated meter."""
+        gt = self._component.gt
+        if isinstance(gt, PicoBtuMeterComponentGt):
+            if not gt.ReadCt:
+                return []
+            assert gt.CtFundamentalChannelName is not None and gt.CtPlainChannelName is not None
+            return [gt.CtFundamentalChannelName, gt.CtPlainChannelName]
+        assert isinstance(gt, SimPicoBtuMeterComponentGt)
+        return [gt.CtChannelName] if gt.CtChannelName else []
+
+    @cached_property
+    def pico_heartbeat_path(self) -> str:
+        return f"{self.name}/pico-heartbeat"
 
     @cached_property
     def async_btu_params_path(self) -> str:
@@ -188,17 +218,25 @@ class ApiBtuMeter(PicoActorBase):
                 Message(Src=self.name, Dst=self.name, Payload=params.model_copy())
             )
             # Update the pico's configuration to match our layout
-            params.FlowChannelName = self._component.gt.FlowChannelName
-            params.SendHz = self._component.gt.SendHz
-            params.ReadCtVoltage = self._component.gt.ReadCtVoltage
-            params.HotChannelName = self._component.gt.HotChannelName
-            params.ColdChannelName = self._component.gt.ColdChannelName
-            params.CtChannelName = self._component.gt.CtChannelName
-            params.ThermistorBeta = self._component.gt.ThermistorBeta
-
-            params.AsyncCaptureDeltaCelsiusX100 = self._component.gt.AsyncCaptureDeltaCelsiusX100
-            params.AsyncCaptureDeltaGpmX100 = self._component.gt.AsyncCaptureDeltaGpmX100
-            params.AsyncCaptureDeltaCtVoltsX100 = self._component.gt.AsyncCaptureDeltaCtVoltsX100
+            gt = self._component.gt
+            assert isinstance(gt, PicoBtuMeterComponentGt)
+            params.FlowChannelName = gt.FlowChannelName
+            params.SendHz = gt.SendHz
+            params.ReadTemps = gt.ReadTemps
+            params.HotChannelName = gt.HotChannelName
+            params.ColdChannelName = gt.ColdChannelName
+            params.ThermistorBeta = gt.ThermistorBeta
+            params.AsyncCaptureDeltaCelsiusX100 = gt.AsyncCaptureDeltaCelsiusX100
+            params.ReadCt = gt.ReadCt
+            params.CtFundamentalChannelName = gt.CtFundamentalChannelName
+            params.CtPlainChannelName = gt.CtPlainChannelName
+            params.MainsHz = gt.MainsHz
+            params.CtRatio = gt.CtRatio
+            params.CtPrimaryTurns = gt.CtPrimaryTurns
+            params.CtBurdenOhms = gt.CtBurdenOhms
+            params.CtGainX1000 = gt.CtGainX1000
+            params.AsyncCaptureDeltaCtMicroAmps = gt.AsyncCaptureDeltaCtMicroAmps
+            params.AsyncCaptureDeltaGpmX100 = gt.AsyncCaptureDeltaGpmX100
             # Set timing parameters
 
             period = self.layout.capture_tuning_by_channel[
@@ -230,7 +268,8 @@ class ApiBtuMeter(PicoActorBase):
                         f"UPDATE LAYOUT!!: set HwUid = '{params.HwUid}' on "
                         f"{self.name}'s component in the layout"
                     )
-            txt=params.model_dump_json()
+            # A setting the component does not have is left out, never null
+            txt = params.model_dump_json(exclude_none=True)
             # self.log(f"Valid pico id. returning {txt}")
             return Response(text=txt)
         else:
@@ -252,6 +291,22 @@ class ApiBtuMeter(PicoActorBase):
             self.send_warning(
                 summary=d.summary(self.name), details=d.details(params.HwUid)
             )
+
+    async def _handle_pico_heartbeat_post(self, request: Request) -> Response:
+        """Always 200: the pico counts any other answer as a failed link.
+        A heartbeat that does not decode is reported and not heard."""
+        text = await self._get_text(request)
+        if text is None:
+            return Response()
+        try:
+            beat = PicoHeartbeat(**json.loads(text))
+        except Exception as e:
+            self.refused_posts.report(refused_post(self.name, text, e, PicoHeartbeat))
+            return Response()
+        self.services.send_threadsafe(
+            Message(Src=self.name, Dst=self.name, Payload=beat)
+        )
+        return Response()
 
     async def _handle_multichannel_snapshot_post(self, request: Request) -> Response:
         text = await self._get_text(request)
@@ -357,6 +412,9 @@ class ApiBtuMeter(PicoActorBase):
                 self._send_to(self.ltn, message.Payload)
             case AsyncBtuParams():
                 self.check_pico_identity(message.Payload)
+            case PicoHeartbeat():
+                if message.Payload.HwUid == self.pico_uid:
+                    self.liveness.heard(time.time())
         return Ok(True)
 
     def start(self) -> None:
@@ -383,9 +441,7 @@ class ApiBtuMeter(PicoActorBase):
         return self.liveness.missing(time.time())
 
     def flatlined_channels(self) -> list:
-        channels = [self.flow_channel, self.hot_temp_channel, self.cold_temp_channel]
-        if self.ct_channel:
-            channels.append(self.ct_channel)
+        channels = [self.flow_channel, *self.sensor_channels]
         return [ch for ch in channels if ch.Name in self.enabled_channel_names]
 
     def report_missing(self) -> None:

@@ -30,10 +30,10 @@ types:
     versions:
       '000': definitions/types/analog.dispatch/000.yaml
   async.btu.params:
-    latest_version: '100'
+    latest_version: '120'
     versioning_strategy: literal
     versions:
-      '100': definitions/types/async.btu.params/100.yaml
+      '120': definitions/types/async.btu.params/120.yaml
   baseurl.failure.alert:
     latest_version: '100'
     versioning_strategy: literal
@@ -604,6 +604,11 @@ types:
     versioning_strategy: literal
     versions:
       '001': definitions/types/pico.flow.module.component.gt/001.yaml
+  pico.heartbeat:
+    latest_version: '001'
+    versioning_strategy: literal
+    versions:
+      '001': definitions/types/pico.heartbeat/001.yaml
   pico.tank.module.component.gt:
     latest_version: '012'
     versioning_strategy: literal
@@ -1093,6 +1098,11 @@ enums:
     latest_version: '000'
     versions:
       '000': definitions/enums/pico.cycler.state/000.yaml
+  pico.reset.cause:
+    enum_type: versioned
+    latest_version: '000'
+    versions:
+      '000': definitions/enums/pico.reset.cause/000.yaml
   price.component.name:
     enum_type: versioned
     latest_version: '000'
@@ -1219,6 +1229,7 @@ enums:
       '000': definitions/enums/zone.setpoint.source/000.yaml
 formats:
   decimal.digit: definitions/formats/decimal.digit.yaml
+  firmware.commit: definitions/formats/firmware.commit.yaml
   git.commit: definitions/formats/git.commit.yaml
   handle.name: definitions/formats/handle.name.yaml
   hh.mm: definitions/formats/hh.mm.yaml

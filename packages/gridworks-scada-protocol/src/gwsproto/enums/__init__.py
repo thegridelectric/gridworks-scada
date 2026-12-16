@@ -85,6 +85,7 @@ from gwsproto.enums.market_quantity_unit import MarketQuantityUnit
 from gwsproto.enums.market_product_name import MarketProductName
 from gwsproto.enums.price_component_name import PriceComponentName
 from gwsproto.enums.pico_board_variant import PicoBoardVariant
+from gwsproto.enums.pico_reset_cause import PicoResetCause
 from gwsproto.enums.primary_flow_source import PrimaryFlowSource
 from gwsproto.enums.circulator_role import CirculatorRole
 from gwsproto.enums.primary_pump_owner import PrimaryPumpOwner
@@ -216,6 +217,7 @@ __all__ = [
     "MarketProductName",
     "PriceComponentName",
     "PicoBoardVariant",
+    "PicoResetCause",
     "PrimaryFlowSource",
     "CirculatorRole",
     "PrimaryPumpOwner",

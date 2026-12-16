@@ -71,6 +71,13 @@ def with_real_pico(pair: tuple[str, str], node_name: str, hw_uid_field: str) -> 
     component.pop("SimRebootS", None)
     component[hw_uid_field] = "pico_1a2b3c"
     component["PicoBoardVariant"] = LAYOUT_BOARD.value
+    if component["TypeName"] == "pico.btu.meter.component.gt":
+        # The sim word keeps a CT as volts; the pico word reads it as RMS
+        # currents, so a sim CT does not carry over.
+        component["ReadTemps"] = True
+        component["ReadCt"] = False
+        for key in ("ReadCtVoltage", "CtChannelName", "AsyncCaptureDeltaCtVoltsX100"):
+            component.pop(key, None)
     return layout
 
 
@@ -204,18 +211,19 @@ def btu_params(actor: ApiBtuMeter, board: PicoBoardVariant) -> AsyncBtuParams:
         ActorNodeName=actor.name,
         FlowChannelName=gt.FlowChannelName,
         SendHz=gt.SendHz,
-        ReadCtVoltage=gt.ReadCtVoltage,
+        ReadTemps=gt.ReadTemps,
         HotChannelName=gt.HotChannelName,
         ColdChannelName=gt.ColdChannelName,
-        CtChannelName=gt.CtChannelName,
         ThermistorBeta=gt.ThermistorBeta,
+        ReadCt=False,
         CapturePeriodS=60,
         GallonsPerPulse=gt.GallonsPerPulse,
         AsyncCaptureDeltaCelsiusX100=gt.AsyncCaptureDeltaCelsiusX100,
         AsyncCaptureDeltaGpmX100=gt.AsyncCaptureDeltaGpmX100,
-        AsyncCaptureDeltaCtVoltsX100=gt.AsyncCaptureDeltaCtVoltsX100,
         PicoBoardVariant=board,
-        MicropythonVersion="1.24.1",
+        MicropythonVersion="1.29.0",
+        FirmwareCommit="9f4c1d2e7a8b0c3d5e6f70819a2b3c4d5e6f7081",
+        MacAddress="28:cd:c1:0f:3a:20",
     )
 
 

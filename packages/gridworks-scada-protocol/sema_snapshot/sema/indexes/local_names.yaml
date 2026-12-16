@@ -61,6 +61,7 @@ enums:
   pico.board.variant: pico.board.variant
   pico.cycler.event: pico.cycler.event
   pico.cycler.state: pico.cycler.state
+  pico.reset.cause: pico.reset.cause
   price.component.name: price.component.name
   primary.pump.control: primary.pump.control
   reboot.picos: reboot.picos
@@ -209,6 +210,7 @@ types:
   new.command.tree: new.command.tree
   pico.btu.meter.component.gt: pico.btu.meter.component.gt
   pico.flow.module.component.gt: pico.flow.module.component.gt
+  pico.heartbeat: pico.heartbeat
   pico.tank.module.component.gt: pico.tank.module.component.gt
   power.watts: power.watts
   price.component: price.component
