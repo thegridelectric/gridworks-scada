@@ -4,9 +4,9 @@ $id: "https://schemas.electricity.works/types/pico.btu.meter.component.gt/000"
 title: "pico.btu.meter.component.gt"
 type: object
 description: >
-  A Pico BTU-meter component (one installed device instance): a flow meter, and
-  optionally hot and cold thermistors and a CT on a circulator's supply, that a Pico
-  samples to compute thermal power. Flat — the shared component fields are spelled out here.
+  A Pico BTU-meter component (one installed device instance): a flow meter plus hot
+  and cold thermistors (and optionally a CT voltage reading) that a Pico samples to
+  compute thermal power. Flat — the shared component fields are spelled out here.
 
 properties:
 
@@ -32,50 +32,13 @@ properties:
   ColdChannelName:
     $ref: "https://schemas.electricity.works/formats/spaceheat.name"
 
-  CtFundamentalChannelName:
+  CtChannelName:
     $ref: "https://schemas.electricity.works/formats/spaceheat.name"
     description: >
-      Channel name for the RMS of the CT current's component at the mains frequency.
+      Channel name for the CT voltage reading, when ReadCtVoltage is true.
 
-  CtPlainChannelName:
-    $ref: "https://schemas.electricity.works/formats/spaceheat.name"
-    description: >
-      Channel name for the RMS of all the AC in the CT current.
-
-  ReadTemps:
+  ReadCtVoltage:
     type: boolean
-    description: >
-      Whether the pico reads its hot and cold thermistors.
-
-  ReadCt:
-    type: boolean
-    description: >
-      Whether the pico samples its CT input.
-
-  MainsHz:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      The nominal frequency of the mains the CT's conductor carries.
-
-  CtRatio:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      Secondary turns per primary turn of the CT.
-
-  CtPrimaryTurns:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      How many times the measured conductor passes through the CT's core.
-
-  CtBurdenOhms:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      The burden resistance across the CT's secondary on the board.
-
-  CtGainX1000:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
-    description: >
-      Calibration gain applied to both CT readings, times 1000; 1000 is no correction.
 
   SendHz:
     type: boolean
@@ -107,10 +70,11 @@ properties:
   AsyncCaptureDeltaCelsiusX100:
     type: integer
 
-  AsyncCaptureDeltaCtMicroAmps:
-    $ref: "https://schemas.electricity.works/formats/positive.int"
+  AsyncCaptureDeltaCtVoltsX100:
+    type: integer
     description: >
-      Change in either CT reading, in microamps, that triggers an asynchronous report.
+      Async-capture threshold for the CT voltage channel; present when
+      ReadCtVoltage is true.
 
   DisplayName:
     type: string
@@ -140,14 +104,18 @@ required:
   - DeviceType
   - SerialNumber
   - FlowChannelName
-  - ReadTemps
-  - ReadCt
+  - HotChannelName
+  - ColdChannelName
+  - ReadCtVoltage
   - SendHz
   - FlowMeterType
   - HzCalcMethod
+  - TempCalcMethod
   - GpmFromHzMethod
+  - ThermistorBeta
   - GallonsPerPulse
   - AsyncCaptureDeltaGpmX100
+  - AsyncCaptureDeltaCelsiusX100
   - PicoBoardVariant
   - TypeName
   - Version
@@ -163,8 +131,7 @@ examples:
       "FlowChannelName": "scada",
       "HotChannelName": "scada",
       "ColdChannelName": "scada",
-      "ReadTemps": true,
-      "ReadCt": false,
+      "ReadCtVoltage": false,
       "SendHz": false,
       "FlowMeterType": "MakeModel",
       "HzCalcMethod": "BasicExpWeightedAvg",
@@ -183,21 +150,13 @@ x-gridworks:
 
   axioms:
     - number: 1
-      name: "ReadCtIffCtFields"
+      name: "ReadCtVoltageIffCtVoltsDelta"
       statement: >
-        ReadCt SHALL be true iff CtFundamentalChannelName, CtPlainChannelName, MainsHz,
-        CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and AsyncCaptureDeltaCtMicroAmps
-        are all present; ReadCt SHALL be false iff all eight are absent.
+        ReadCtVoltage SHALL be true iff AsyncCaptureDeltaCtVoltsX100 is present.
     - number: 2
-      name: "MainsHzIsFiftyOrSixty"
+      name: "ReadCtVoltageIffCtChannelName"
       statement: >
-        MainsHz, when present, SHALL be 50 or 60.
-    - number: 3
-      name: "ReadTempsIffTemperatureFields"
-      statement: >
-        ReadTemps SHALL be true iff HotChannelName, ColdChannelName, TempCalcMethod,
-        ThermistorBeta and AsyncCaptureDeltaCelsiusX100 are all present; ReadTemps SHALL
-        be false iff all five are absent.
+        ReadCtVoltage SHALL be true iff CtChannelName is present.
 
   extended_description: >
     `DeviceType` and `FlowMeterType` are open `pascal.case` strings. The device-type

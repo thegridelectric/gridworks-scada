@@ -77,7 +77,7 @@ Staging words in this snapshot:
 - type linear.one.dimensional.calibration:000
 - type maker.api.attribute.gt:001
 - type new.command.tree:004
-- type pico.btu.meter.component.gt:000
+- type pico.btu.meter.component.gt:001
 - type pico.flow.module.component.gt:001
 - type pico.heartbeat:001
 - type pico.tank.module.component.gt:012

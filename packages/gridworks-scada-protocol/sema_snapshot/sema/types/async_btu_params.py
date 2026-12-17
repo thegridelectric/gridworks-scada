@@ -4,6 +4,7 @@ from sema_snapshot.sema.base import SemaType
 from sema_snapshot.sema.enums import PicoBoardVariant
 from sema_snapshot.sema.property_format import FirmwareCommit
 from sema_snapshot.sema.property_format import MacAddress
+from sema_snapshot.sema.property_format import PascalCase
 from sema_snapshot.sema.property_format import PositiveFloat
 from sema_snapshot.sema.property_format import PositiveInt
 from sema_snapshot.sema.property_format import SpaceheatName
@@ -14,13 +15,15 @@ class AsyncBtuParams(SemaType):
 
     hw_uid: str
     actor_node_name: SpaceheatName
-    flow_channel_name: SpaceheatName
-    send_hz: bool
+    read_flow: bool
+    flow_channel_name: SpaceheatName | None = None
+    send_hz: bool | None = None
     read_ct: bool
     read_temps: bool
     hot_channel_name: SpaceheatName | None = None
     cold_channel_name: SpaceheatName | None = None
     ct_fundamental_channel_name: SpaceheatName | None = None
+    ct_device_type: PascalCase | None = None
     ct_plain_channel_name: SpaceheatName | None = None
     mains_hz: PositiveInt | None = None
     ct_ratio: PositiveInt | None = None
@@ -29,8 +32,8 @@ class AsyncBtuParams(SemaType):
     ct_gain_x1000: PositiveInt | None = None
     thermistor_beta: StrictInt | None = None
     capture_period_s: PositiveInt
-    gallons_per_pulse: PositiveFloat
-    async_capture_delta_gpm_x100: PositiveInt
+    gallons_per_pulse: PositiveFloat | None = None
+    async_capture_delta_gpm_x100: PositiveInt | None = None
     async_capture_delta_celsius_x100: PositiveInt | None = None
     async_capture_delta_ct_micro_amps: PositiveInt | None = None
     capture_offset_s: StrictFloat | None = None
@@ -45,13 +48,15 @@ class AsyncBtuParams(SemaType):
     def check_axiom_1(self) -> "AsyncBtuParams":
         """
         Axiom 1: ReadCtIffCtFields
-        ReadCt is true iff CtFundamentalChannelName, CtPlainChannelName, MainsHz, CtRatio,
-        CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and AsyncCaptureDeltaCtMicroAmps are all
-        present; ReadCt is false iff all eight are absent.
+        ReadCt is true iff CtFundamentalChannelName, CtPlainChannelName, CtDeviceType,
+        MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and
+        AsyncCaptureDeltaCtMicroAmps are all present; ReadCt is false iff all nine are
+        absent.
         """
         present = [
             self.ct_fundamental_channel_name is not None,
             self.ct_plain_channel_name is not None,
+            self.ct_device_type is not None,
             self.mains_hz is not None,
             self.ct_ratio is not None,
             self.ct_primary_turns is not None,
@@ -62,13 +67,13 @@ class AsyncBtuParams(SemaType):
         if self.read_ct and not all(present):
             raise ValueError(
                 "Axiom 1: ReadCt is true, so CtFundamentalChannelName, CtPlainChannelName, "
-                "MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and "
+                "CtDeviceType, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and "
                 "AsyncCaptureDeltaCtMicroAmps must all be present."
             )
         if not self.read_ct and any(present):
             raise ValueError(
                 "Axiom 1: ReadCt is false, so CtFundamentalChannelName, CtPlainChannelName, "
-                "MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and "
+                "CtDeviceType, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and "
                 "AsyncCaptureDeltaCtMicroAmps must all be absent."
             )
         return self
@@ -106,5 +111,30 @@ class AsyncBtuParams(SemaType):
             raise ValueError(
                 "Axiom 3: ReadTemps is false, so HotChannelName, ColdChannelName, "
                 "ThermistorBeta and AsyncCaptureDeltaCelsiusX100 must all be absent."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def check_axiom_4(self) -> "AsyncBtuParams":
+        """
+        Axiom 4: ReadFlowIffFlowFields
+        ReadFlow is true iff FlowChannelName, SendHz, GallonsPerPulse and
+        AsyncCaptureDeltaGpmX100 are all present; ReadFlow is false iff all four are absent.
+        """
+        present = [
+            self.flow_channel_name is not None,
+            self.send_hz is not None,
+            self.gallons_per_pulse is not None,
+            self.async_capture_delta_gpm_x100 is not None,
+        ]
+        if self.read_flow and not all(present):
+            raise ValueError(
+                "Axiom 4: ReadFlow is true, so FlowChannelName, SendHz, GallonsPerPulse and "
+                "AsyncCaptureDeltaGpmX100 must all be present."
+            )
+        if not self.read_flow and any(present):
+            raise ValueError(
+                "Axiom 4: ReadFlow is false, so FlowChannelName, SendHz, GallonsPerPulse and "
+                "AsyncCaptureDeltaGpmX100 must all be absent."
             )
         return self

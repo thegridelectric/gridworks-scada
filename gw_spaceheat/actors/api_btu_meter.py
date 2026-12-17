@@ -102,25 +102,25 @@ class ApiBtuMeter(PicoActorBase):
                 board_variant=PicoBoardVariant(self._component.gt.PicoBoardVariant),
                 micropython_version=self._component.gt.MicropythonVersion,
             )
-        # Find channels by matching AboutNodeName to component's node names
-        self.flow_channel = self.layout.channel(self._component.gt.FlowChannelName)
-        self.liveness = PicoLiveness(
-            expected_post_s=self.layout.capture_tuning_by_channel[
-                self.flow_channel.Name
-            ].CapturePeriodS
-        )
-        # The thermistor and CT channels are optional: a Gw101 may run as a
-        # flow-only meter, with or without a CT.
+        # Each sensor group is optional: a Gw101 may read any of flow,
+        # thermistors and CT.
+        flow = [self.layout.channel(name) for name in self.flow_channel_names()]
+        self.flow_channel = flow[0] if flow else None
         thermistors = [self.layout.channel(name) for name in self.thermistor_channel_names()]
         self.hot_temp_channel = thermistors[0] if thermistors else None
         self.cold_temp_channel = thermistors[1] if thermistors else None
         self.ct_channels = [self.layout.channel(name) for name in self.ct_channel_names()]
-        self.sensor_channels = thermistors + self.ct_channels
+        self.channels = flow + thermistors + self.ct_channels
+        # The pico posts every channel together, once a capture period
+        self.capture_period_s = self.layout.capture_tuning_by_channel[
+            self.channels[0].Name
+        ].CapturePeriodS
+        self.liveness = PicoLiveness(expected_post_s=self.capture_period_s)
         # The channels this actor reads, reports and alerts on: the
         # component's, less the disabled ones.
         self.enabled_channel_names: set[str] = set(
             self.layout.enabled_channel_names(
-                ch.Name for ch in [self.flow_channel, *self.sensor_channels]
+                ch.Name for ch in self.channels
             )
         )
         self.channel_liveness: dict[str, PicoLiveness] = {
@@ -140,6 +140,14 @@ class ApiBtuMeter(PicoActorBase):
                 ],
                 self.take_from_plant,
             )
+
+    def flow_channel_names(self) -> list[str]:
+        """The flow channel, when the meter counts flow pulses."""
+        gt = self._component.gt
+        if isinstance(gt, PicoBtuMeterComponentGt) and not gt.ReadFlow:
+            return []
+        assert gt.FlowChannelName is not None
+        return [gt.FlowChannelName]
 
     def thermistor_channel_names(self) -> list[str]:
         """The hot and cold channels, when the pico reads its thermistors."""
@@ -220,8 +228,11 @@ class ApiBtuMeter(PicoActorBase):
             # Update the pico's configuration to match our layout
             gt = self._component.gt
             assert isinstance(gt, PicoBtuMeterComponentGt)
+            params.ReadFlow = gt.ReadFlow
             params.FlowChannelName = gt.FlowChannelName
             params.SendHz = gt.SendHz
+            params.GallonsPerPulse = gt.GallonsPerPulse
+            params.AsyncCaptureDeltaGpmX100 = gt.AsyncCaptureDeltaGpmX100
             params.ReadTemps = gt.ReadTemps
             params.HotChannelName = gt.HotChannelName
             params.ColdChannelName = gt.ColdChannelName
@@ -230,18 +241,16 @@ class ApiBtuMeter(PicoActorBase):
             params.ReadCt = gt.ReadCt
             params.CtFundamentalChannelName = gt.CtFundamentalChannelName
             params.CtPlainChannelName = gt.CtPlainChannelName
+            params.CtDeviceType = gt.CtDeviceType
             params.MainsHz = gt.MainsHz
             params.CtRatio = gt.CtRatio
             params.CtPrimaryTurns = gt.CtPrimaryTurns
             params.CtBurdenOhms = gt.CtBurdenOhms
             params.CtGainX1000 = gt.CtGainX1000
             params.AsyncCaptureDeltaCtMicroAmps = gt.AsyncCaptureDeltaCtMicroAmps
-            params.AsyncCaptureDeltaGpmX100 = gt.AsyncCaptureDeltaGpmX100
             # Set timing parameters
 
-            period = self.layout.capture_tuning_by_channel[
-                self.flow_channel.Name
-            ].CapturePeriodS
+            period = self.capture_period_s
 
 
             # Calculate seconds until next minute boundary
@@ -441,8 +450,7 @@ class ApiBtuMeter(PicoActorBase):
         return self.liveness.missing(time.time())
 
     def flatlined_channels(self) -> list:
-        channels = [self.flow_channel, *self.sensor_channels]
-        return [ch for ch in channels if ch.Name in self.enabled_channel_names]
+        return [ch for ch in self.channels if ch.Name in self.enabled_channel_names]
 
     def report_missing(self) -> None:
         if not self.pico_uid:

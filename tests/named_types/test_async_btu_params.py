@@ -9,6 +9,7 @@ from gwsproto.named_types import AsyncBtuParams
 WIRE_120 = {
     "HwUid": "pico_3a202a",
     "ActorNodeName": "primary-btu",
+    "ReadFlow": True,
     "FlowChannelName": "primary-flow",
     "SendHz": False,
     "ReadCt": True,
@@ -16,6 +17,7 @@ WIRE_120 = {
     "HotChannelName": "hp-lwt",
     "ColdChannelName": "hp-ewt",
     "CtFundamentalChannelName": "primary-pump-fundamental",
+    "CtDeviceType": "YhdcSct006",
     "CtPlainChannelName": "primary-pump-plain",
     "MainsHz": 60,
     "CtRatio": 800,
@@ -54,7 +56,7 @@ def test_the_fleet_firmwares_100_is_rejected() -> None:
     d = {
         k: v
         for k, v in WIRE_120.items()
-        if k not in ("ReadCt", "ReadTemps", "FirmwareCommit", "MacAddress")
+        if k not in ("ReadFlow", "ReadCt", "ReadTemps", "FirmwareCommit", "MacAddress")
         and not k.startswith("Ct")
         and k not in ("MainsHz", "AsyncCaptureDeltaCtMicroAmps")
     }
@@ -74,3 +76,7 @@ def test_async_btu_params_axiom_2_mains_hz_other_than_50_or_60() -> None:
 
 def test_async_btu_params_axiom_3_read_temps_false_with_temperature_fields() -> None:
     assert_refused(AsyncBtuParams, dict(WIRE_120, ReadTemps=False), "Axiom 3")
+
+
+def test_async_btu_params_axiom_4_read_flow_false_with_flow_fields() -> None:
+    assert_refused(AsyncBtuParams, dict(WIRE_120, ReadFlow=False), "Axiom 4")

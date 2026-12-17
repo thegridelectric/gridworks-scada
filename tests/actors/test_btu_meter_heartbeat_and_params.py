@@ -1,7 +1,7 @@
 """The BTU meter actor's side of the pico's heartbeat and of async.btu.params
 120: a heartbeat from the layout's pico is heard, and a params post is
-answered with the layout's thermistor and CT settings, leaving out every
-setting the component does not have."""
+answered with the layout's flow, thermistor and CT settings, leaving out
+every setting the component does not have."""
 
 import asyncio
 import json
@@ -26,6 +26,7 @@ from tests.actors.test_pico_identity import (
 CT_SETTINGS = {
     "CtFundamentalChannelName": "primary-pump-fundamental",
     "CtPlainChannelName": "primary-pump-plain",
+    "CtDeviceType": "YhdcSct006",
     "MainsHz": 60,
     "CtRatio": 800,
     "CtPrimaryTurns": 1,
@@ -43,15 +44,31 @@ def btu_actor(tmp_path: Path) -> ApiBtuMeter:
     return actor
 
 
-def btu_actor_with_a_ct(tmp_path: Path) -> ApiBtuMeter:
+FLOW_FIELDS = (
+    "FlowChannelName",
+    "SendHz",
+    "FlowMeterType",
+    "HzCalcMethod",
+    "GpmFromHzMethod",
+    "GallonsPerPulse",
+    "AsyncCaptureDeltaGpmX100",
+)
+
+
+def btu_actor_with_a_ct(tmp_path: Path, read_flow: bool = True) -> ApiBtuMeter:
     """primary-btu as a real pico reading a CT: the component carries the
     CT settings, the layout the two current channels and the operational
-    params their capture tuning."""
+    params their capture tuning. Without read_flow the pico reads the CT
+    alone."""
     pair = PAIRS["nolan"]
     layout = with_real_pico(pair, "primary-btu", "HwUid")
     node = next(n for n in layout["ShNodes"] if n["Name"] == "primary-btu")
     component = next(c for c in layout["Components"] if c["ComponentId"] == node["ComponentId"])
     component.update(ReadCt=True, **CT_SETTINGS)
+    if not read_flow:
+        component["ReadFlow"] = False
+        for key in FLOW_FIELDS:
+            del component[key]
     flow = next(c for c in layout["DataChannels"] if c["Name"] == "primary-flow")
     for name in (CT_SETTINGS["CtFundamentalChannelName"], CT_SETTINGS["CtPlainChannelName"]):
         layout["DataChannels"].append(
@@ -135,14 +152,19 @@ def test_a_heartbeat_that_does_not_decode_is_answered_200_and_not_heard(
     assert not [m for m in queued if isinstance(m.Payload, PicoHeartbeat)]
 
 
-def test_a_params_answer_carries_the_thermistors_and_no_ct(tmp_path: Path) -> None:
+def test_a_params_answer_carries_the_flow_and_thermistors_and_no_ct(tmp_path: Path) -> None:
     actor = btu_actor(tmp_path)
     capture_threadsafe(actor)
     gt = actor._component.gt
+    posted = btu_params(actor, LAYOUT_BOARD).model_dump(mode="json")
+    posted["GallonsPerPulse"] = 0.5
 
-    got = answer(actor, btu_params(actor, LAYOUT_BOARD).model_dump(mode="json"))
+    got = answer(actor, posted)
 
     assert got["Version"] == "120"
+    assert got["ReadFlow"] is True
+    assert got["FlowChannelName"] == gt.FlowChannelName
+    assert got["GallonsPerPulse"] == gt.GallonsPerPulse != 0.5, "the layout's, not the pico's"
     assert got["ReadTemps"] is True
     assert (got["HotChannelName"], got["ColdChannelName"]) == (
         gt.HotChannelName,
@@ -166,6 +188,22 @@ def test_a_params_answer_turns_the_ct_on_with_the_layouts_settings(tmp_path: Pat
         CT_SETTINGS["CtPlainChannelName"],
     }
     assert {ch.Name for ch in actor.ct_channels} <= set(actor.channel_liveness)
+
+
+def test_a_ct_only_pico_is_answered_without_flow(tmp_path: Path) -> None:
+    """A pico reading its CT alone: no flow channel among the ones it
+    reports, and an answer that turns flow off and names none of its
+    settings."""
+    actor = btu_actor_with_a_ct(tmp_path, read_flow=False)
+    capture_threadsafe(actor)
+    assert actor.flow_channel is None
+    assert actor.channels == [actor.hot_temp_channel, actor.cold_temp_channel, *actor.ct_channels]
+
+    got = answer(actor, btu_params(actor, LAYOUT_BOARD).model_dump(mode="json"))
+
+    assert got["ReadFlow"] is False and got["ReadCt"] is True
+    assert not {"FlowChannelName", "SendHz", "GallonsPerPulse", "AsyncCaptureDeltaGpmX100"} & set(got)
+    assert got["CapturePeriodS"] == actor.capture_period_s
 
 
 def test_the_fleet_firmwares_params_are_refused(tmp_path: Path) -> None:

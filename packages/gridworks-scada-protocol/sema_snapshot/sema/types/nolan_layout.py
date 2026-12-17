@@ -28,6 +28,9 @@ from sema_snapshot.sema.types.i2c_relay_component_gt import I2cRelayComponentGt
 from sema_snapshot.sema.types.i2c_thermistor_reader_component_gt import (
     I2cThermistorReaderComponentGt,
 )
+from sema_snapshot.sema.types.old_versions.pico_btu_meter_component_gt_000 import (
+    PicoBtuMeterComponentGt000,
+)
 from sema_snapshot.sema.types.pico_btu_meter_component_gt import PicoBtuMeterComponentGt
 from sema_snapshot.sema.types.pico_tank_module_component_gt import (
     PicoTankModuleComponentGt,
@@ -65,6 +68,7 @@ class NolanLayout(SemaType):
         | I2cThermistorReaderComponentGt
         | I2cCtReaderComponentGt
         | ScadaBoardComponentGt
+        | PicoBtuMeterComponentGt000
         | PicoBtuMeterComponentGt
         | PicoTankModuleComponentGt
         | SimPicoBtuMeterComponentGt
