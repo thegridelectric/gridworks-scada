@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-16T17:30:45Z'
+  generated_at: '2026-12-17T11:46:40Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
@@ -111,7 +111,7 @@ initial_targets:
 - machine.states:000
 - maker.api.attribute.gt:001
 - new.command.tree:004
-- pico.btu.meter.component.gt:000
+- pico.btu.meter.component.gt:001
 - pico.flow.module.component.gt:001
 - pico.heartbeat:001
 - pico.tank.module.component.gt:012
@@ -920,6 +920,8 @@ worklist:
     pico.btu.meter.component.gt:
       '000':
         path: definitions/types/pico.btu.meter.component.gt/000.yaml
+      '001':
+        path: definitions/types/pico.btu.meter.component.gt/001.yaml
     pico.flow.module.component.gt:
       '001':
         path: definitions/types/pico.flow.module.component.gt/001.yaml

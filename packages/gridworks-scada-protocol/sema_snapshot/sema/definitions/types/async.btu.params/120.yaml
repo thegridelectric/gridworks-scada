@@ -21,15 +21,24 @@ properties:
     description: >
       The name of the scada node this pico reports as.
 
+  ReadFlow:
+    type: boolean
+    description: >
+      When true, the pico counts pulses from its flow meter and reports
+      FlowChannelName; when false it has no flow meter and leaves the flow
+      channel out of its snapshots.
+
   FlowChannelName:
     $ref: "https://schemas.electricity.works/formats/spaceheat.name"
     description: >
-      The channel name used for flow readings from this pico.
+      The channel name used for flow readings from this pico, when ReadFlow
+      is true.
 
   SendHz:
     type: boolean
     description: >
-      When true, the pico reports flow as Hz rather than GPM.
+      When true, the pico reports flow as Hz rather than GPM; present when
+      ReadFlow is true.
 
   ReadCt:
     type: boolean
@@ -61,6 +70,13 @@ properties:
     description: >
       The channel name for the RMS of the CT current's component at the
       mains frequency, fitted over whole mains cycles.
+  CtDeviceType:
+    $ref: "https://schemas.electricity.works/formats/pascal.case"
+    description: >
+      The current transformer clamped on the conductor, an open pascal-case
+      device-type string (a `gw1.device.type` value, e.g. `YhdcSct006`), when
+      ReadCt is true.
+
   CtPlainChannelName:
     $ref: "https://schemas.electricity.works/formats/spaceheat.name"
     description: >
@@ -102,13 +118,13 @@ properties:
   GallonsPerPulse:
     $ref: "https://schemas.electricity.works/formats/positive.float"
     description: >
-      Flow volume in gallons per flow-meter pulse.
+      Flow volume in gallons per flow-meter pulse, when ReadFlow is true.
 
   AsyncCaptureDeltaGpmX100:
     $ref: "https://schemas.electricity.works/formats/positive.int"
     description: >
       Change in GPM x100 since the last report that triggers an asynchronous
-      report.
+      report; present when ReadFlow is true.
 
   AsyncCaptureDeltaCelsiusX100:
     $ref: "https://schemas.electricity.works/formats/positive.int"
@@ -162,13 +178,10 @@ properties:
 required:
   - HwUid
   - ActorNodeName
-  - FlowChannelName
-  - SendHz
+  - ReadFlow
   - ReadCt
   - ReadTemps
   - CapturePeriodS
-  - GallonsPerPulse
-  - AsyncCaptureDeltaGpmX100
   - PicoBoardVariant
   - MicropythonVersion
   - FirmwareCommit
@@ -183,6 +196,7 @@ examples:
     {
       "HwUid": "pico_3a202a",
       "ActorNodeName": "primary-btu",
+      "ReadFlow": true,
       "FlowChannelName": "primary-flow",
       "SendHz": false,
       "ReadCt": true,
@@ -191,6 +205,7 @@ examples:
       "ColdChannelName": "hp-ewt",
       "CtFundamentalChannelName": "primary-pump-fundamental",
       "CtPlainChannelName": "primary-pump-plain",
+      "CtDeviceType": "YhdcSct013100",
       "MainsHz": 60,
       "CtRatio": 2000,
       "CtPrimaryTurns": 1,
@@ -217,9 +232,9 @@ x-gridworks:
       name: "ReadCtIffCtFields"
       statement: >
         ReadCt is true iff CtFundamentalChannelName, CtPlainChannelName,
-        MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000 and
-        AsyncCaptureDeltaCtMicroAmps are all present; ReadCt is false iff
-        all eight are absent.
+        CtDeviceType, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms,
+        CtGainX1000 and AsyncCaptureDeltaCtMicroAmps are all present; ReadCt
+        is false iff all nine are absent.
     - number: 2
       name: "MainsHzIsFiftyOrSixty"
       statement: >
@@ -230,3 +245,9 @@ x-gridworks:
         ReadTemps is true iff HotChannelName, ColdChannelName, ThermistorBeta
         and AsyncCaptureDeltaCelsiusX100 are all present; ReadTemps is false
         iff all four are absent.
+    - number: 4
+      name: "ReadFlowIffFlowFields"
+      statement: >
+        ReadFlow is true iff FlowChannelName, SendHz, GallonsPerPulse and
+        AsyncCaptureDeltaGpmX100 are all present; ReadFlow is false iff all
+        four are absent.

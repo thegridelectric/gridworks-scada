@@ -72,8 +72,11 @@ def with_real_pico(pair: tuple[str, str], node_name: str, hw_uid_field: str) -> 
     component[hw_uid_field] = "pico_1a2b3c"
     component["PicoBoardVariant"] = LAYOUT_BOARD.value
     if component["TypeName"] == "pico.btu.meter.component.gt":
-        # The sim word keeps a CT as volts; the pico word reads it as RMS
+        # The sim word simulates the pico word at 000 and keeps a CT as
+        # volts; the scada's pico word is 001 and reads a CT as RMS
         # currents, so a sim CT does not carry over.
+        component["Version"] = "001"
+        component["ReadFlow"] = True
         component["ReadTemps"] = True
         component["ReadCt"] = False
         for key in ("ReadCtVoltage", "CtChannelName", "AsyncCaptureDeltaCtVoltsX100"):
@@ -209,6 +212,7 @@ def btu_params(actor: ApiBtuMeter, board: PicoBoardVariant) -> AsyncBtuParams:
     return AsyncBtuParams(
         HwUid="pico_1a2b3c",
         ActorNodeName=actor.name,
+        ReadFlow=gt.ReadFlow,
         FlowChannelName=gt.FlowChannelName,
         SendHz=gt.SendHz,
         ReadTemps=gt.ReadTemps,

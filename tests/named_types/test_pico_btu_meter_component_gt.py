@@ -1,9 +1,18 @@
-"""The pico BTU meter word decodes its own shape and pairs ReadTemps and
-ReadCt with the fields each needs."""
+"""The pico BTU meter word decodes its own shape, pairs each of ReadFlow,
+ReadTemps and ReadCt with the fields it needs, and reads at least one."""
 
 from gwsproto.named_types import PicoBtuMeterComponentGt
 from tests.named_types.sema_oracle import assert_conforms, assert_refused
 
+FLOW_FIELDS = (
+    "FlowChannelName",
+    "SendHz",
+    "FlowMeterType",
+    "HzCalcMethod",
+    "GpmFromHzMethod",
+    "GallonsPerPulse",
+    "AsyncCaptureDeltaGpmX100",
+)
 TEMPERATURE_FIELDS = (
     "HotChannelName",
     "ColdChannelName",
@@ -14,6 +23,7 @@ TEMPERATURE_FIELDS = (
 CT_FIELDS = (
     "CtFundamentalChannelName",
     "CtPlainChannelName",
+    "CtDeviceType",
     "MainsHz",
     "CtRatio",
     "CtPrimaryTurns",
@@ -28,11 +38,13 @@ def component() -> dict:
         "ComponentId": "7fc24a16-37e6-442b-83cb-9b5be5a3cce9",
         "DeviceType": "Gw101",
         "SerialNumber": "example",
-        "FlowChannelName": "scada",
+        "FlowChannelName": "primary-flow",
         "HotChannelName": "hp-lwt",
         "ColdChannelName": "hp-ewt",
         "CtFundamentalChannelName": "primary-pump-fundamental",
         "CtPlainChannelName": "primary-pump-plain",
+        "CtDeviceType": "YhdcSct006",
+        "ReadFlow": True,
         "ReadTemps": True,
         "ReadCt": True,
         "MainsHz": 60,
@@ -52,7 +64,7 @@ def component() -> dict:
         "AsyncCaptureDeltaCtMicroAmps": 20000,
         "PicoBoardVariant": "PicoRaspberryWifi2040",
         "TypeName": "pico.btu.meter.component.gt",
-        "Version": "000",
+        "Version": "001",
     }
 
 
@@ -68,6 +80,17 @@ def test_a_flow_only_meter_without_a_ct_round_trips() -> None:
     d["ReadTemps"] = False
     d["ReadCt"] = False
     for k in TEMPERATURE_FIELDS + CT_FIELDS:
+        del d[k]
+    word = PicoBtuMeterComponentGt.model_validate(d)
+    assert word.model_dump(by_alias=True, exclude_none=True) == d
+    assert_conforms(word)
+
+
+def test_a_ct_only_meter_round_trips() -> None:
+    d = component()
+    d["ReadFlow"] = False
+    d["ReadTemps"] = False
+    for k in FLOW_FIELDS + TEMPERATURE_FIELDS:
         del d[k]
     word = PicoBtuMeterComponentGt.model_validate(d)
     assert word.model_dump(by_alias=True, exclude_none=True) == d
@@ -102,3 +125,23 @@ def test_pico_btu_meter_component_gt_axiom_3_temperature_fields_without_temps_re
     d = component()
     d["ReadTemps"] = False
     assert_refused(PicoBtuMeterComponentGt, d, match="Axiom 3")
+
+
+def test_pico_btu_meter_component_gt_axiom_4_flow_read_without_a_flow_field() -> None:
+    d = component()
+    del d["GallonsPerPulse"]
+    assert_refused(PicoBtuMeterComponentGt, d, match="Axiom 4")
+
+
+def test_pico_btu_meter_component_gt_axiom_4_flow_fields_without_flow_read() -> None:
+    d = component()
+    d["ReadFlow"] = False
+    assert_refused(PicoBtuMeterComponentGt, d, match="Axiom 4")
+
+
+def test_pico_btu_meter_component_gt_axiom_5_no_sensor_group() -> None:
+    d = component()
+    d["ReadFlow"] = d["ReadTemps"] = d["ReadCt"] = False
+    for k in FLOW_FIELDS + TEMPERATURE_FIELDS + CT_FIELDS:
+        del d[k]
+    assert_refused(PicoBtuMeterComponentGt, d, match="Axiom 5")

@@ -36,6 +36,9 @@ class DeviceType(SemaEnum):
     SamsungAM048CNBFCB = auto()
     ArcticMAHRW030ZA = auto()
     Gw108RevC = auto()
+    YhdcSct013100 = auto()
+    MagnelabSct0300050 = auto()
+    YhdcSct006 = auto()
 
     @classmethod
     def default(cls) -> "DeviceType":

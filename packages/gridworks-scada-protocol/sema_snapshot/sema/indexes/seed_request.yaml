@@ -348,7 +348,7 @@ initial_targets:
     new.command.tree:
       versions: ["004"]
     pico.btu.meter.component.gt:
-      versions: ["000"]
+      versions: ["001"]
     pico.flow.module.component.gt:
       versions: ["001"]
     pico.heartbeat:
