@@ -412,7 +412,7 @@ def test_gp8403_writes_the_multiplexer_wire_bytes(tmp_path: Path) -> None:
             Operation=I2cOperation.WriteReg,
             Value=payload.Value,
             Success=True,
-            UnixTimeMs=int(time.time() * 1000),
+            CreatedMs=int(time.time() * 1000),
             TriggerId=payload.TriggerId,
         )
 
@@ -492,7 +492,7 @@ def test_verify_reads_the_bench_chip_bytes(rig) -> None:
             Operation=I2cOperation.ReadBytes,
             Bytes=BENCH_READ_2026_09_05,
             Success=True,
-            UnixTimeMs=int(time.time() * 1000),
+            CreatedMs=int(time.time() * 1000),
             TriggerId=payload.TriggerId,
         )
 

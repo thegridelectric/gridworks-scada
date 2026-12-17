@@ -151,6 +151,9 @@ class SimAds1115:
 
     def __init__(self) -> None:
         self.config = self.POR_DEFAULT_CONFIG
+        # A settable sequence of conversion-register words, consumed one per
+        # read; empty means every read returns SIM_THERMISTOR_RAW.
+        self.codes: list[int] = []
 
     def write(self, register: int, data: list[int]) -> None:
         if register == ads1115.CONFIG_REG and len(data) >= 2:
@@ -160,7 +163,7 @@ class SimAds1115:
         if register == ads1115.CONFIG_REG:
             word = self.config
         elif register == ads1115.CONVERSION_REG:
-            word = SIM_THERMISTOR_RAW
+            word = self.codes.pop(0) if self.codes else SIM_THERMISTOR_RAW
         else:
             word = 0
         return [(word >> 8) & 0xFF, word & 0xFF][:length]

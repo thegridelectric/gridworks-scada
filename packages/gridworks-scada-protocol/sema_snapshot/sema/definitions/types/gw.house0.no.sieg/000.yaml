@@ -35,7 +35,7 @@ properties:
   ShNodes:
     type: array
     items:
-      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
     description: >
       Spaceheat nodes — the operational roles (scada, ltn, leaf-ally,
       local-control, derived-generator, power-meter, pumps, pipes, relays, tank

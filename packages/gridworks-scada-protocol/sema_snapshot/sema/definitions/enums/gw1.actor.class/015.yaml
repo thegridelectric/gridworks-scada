@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/enums/gw1.actor.class/014"
+$id: "https://schemas.electricity.works/enums/gw1.actor.class/015"
 
 title: "gw1.actor.class"
 type: "string"
@@ -38,12 +38,13 @@ enum:
   - "FiveVBoss"
   - "HpWatch"
   - "ColdWatch"
+  - "I2cCtReader"
 
 default: "NoActor"
 
 x-gridworks:
   owner: "gridworks-energy"
-  version: "014"
+  version: "015"
   value_descriptions:
     "I2cRelayMultiplexer": >
       Defunct; no layout carries it, the relay actor addresses its board
@@ -79,3 +80,7 @@ x-gridworks:
       Judges whether the house is cold, raises the cold glitches and asks
       the scada to refuse dispatch. Commands nothing; exactly one node per
       layout, named cold-watch.
+    "I2cCtReader": >
+      Reads one board-resident current-transformer ADC and publishes each
+      configured channel's mean-removed RMS current. Routes every bus
+      operation through the I2cBus actor. One node per CT ADC.

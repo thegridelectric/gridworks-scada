@@ -13,13 +13,13 @@ from gwsproto.type_helpers.gwsproto_sema_type import GwsprotoSemaType
 
 
 class NewCommandTree(GwsprotoSemaType):
-    """Sema: https://schemas.electricity.works/types/new.command.tree/003"""
+    """Sema: https://schemas.electricity.works/types/new.command.tree/004"""
 
     FromGNodeAlias: LeftRightDotStr
     ShNodes: List[SpaceheatNodeGt]
     UnixMs: UTCMilliseconds
     TypeName: Literal["new.command.tree"] = "new.command.tree"
-    Version: Literal["003"] = "003"
+    Version: Literal["004"] = "004"
 
     @model_validator(mode="after")
     def check_axiom_1(self) -> "NewCommandTree":

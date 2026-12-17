@@ -21,6 +21,7 @@ from gwsproto.named_types import (
     Glitch,
     I2cMux,
     I2cReadBit,
+    I2cReadBurst,
     I2cReadBytes,
     I2cReadReg,
     I2cResult,
@@ -199,6 +200,9 @@ class I2cBus(ShNodeActor):
         if isinstance(payload, I2cReadBytes):
             return self._handle_read_bytes(payload, reply_to)
 
+        if isinstance(payload, I2cReadBurst):
+            return self._handle_read_burst(payload, reply_to)
+
         if isinstance(payload, ExpanderCheckRequested):
             return self._handle_check_request(payload, reply_to)
 
@@ -217,7 +221,9 @@ class I2cBus(ShNodeActor):
         value: int | None,
         error: str | None,
         bytes_: list[int] | None = None,
+        burst: tuple[int, list[int], list[int]] | None = None,
     ) -> Result[bool, BaseException]:
+        start_ms, offsets_us, values = burst if burst is not None else (None, None, None)
         self._send_to(
             reply_to,
             I2cResult(
@@ -225,9 +231,12 @@ class I2cBus(ShNodeActor):
                 Operation=operation,
                 Value=value if error is None else None,
                 Bytes=bytes_ if error is None else None,
+                StartUnixMs=start_ms if error is None else None,
+                OffsetsUs=offsets_us if error is None else None,
+                Values=values if error is None else None,
                 Success=error is None,
                 Error=error,
-                UnixTimeMs=int(time.time() * 1000),
+                CreatedMs=int(time.time() * 1000),
                 TriggerId=trigger_id,
             ),
         )
@@ -304,7 +313,7 @@ class I2cBus(ShNodeActor):
             reply_to, cmd.Bus, cmd.TriggerId, I2cOperation.ReadBit, value, error
         )
 
-    def _select_mux(self, cmd: I2cWriteReg | I2cReadBytes) -> str | None:
+    def _select_mux(self, cmd: I2cWriteReg | I2cReadBytes | I2cReadBurst) -> str | None:
         """Open the mux channel a muxed op names, checked against the board
         record first; None when the op is not muxed or the channel is open,
         else the error. Nothing goes on the bus for a name or channel the
@@ -431,6 +440,47 @@ class I2cBus(ShNodeActor):
             None,
             error,
             bytes_=bytes_,
+        )
+
+    def _handle_read_burst(
+        self, cmd: I2cReadBurst, reply_to: ShNode
+    ) -> Result[bool, BaseException]:
+        """Count reads of one register at IntervalUs spacing, inside this one
+        message handling: nothing else runs on the bus between two reads.
+        A read that raises ends the burst with the index and the error; a
+        failed burst reports no samples."""
+        burst: tuple[int, list[int], list[int]] | None = None
+        error = self._op_error(cmd.Bus)
+        if error is None:
+            error = self._select_mux(cmd)
+        if error is None:
+            a = cmd.Address
+            offsets_us: list[int] = []
+            values: list[int] = []
+            start_ms = int(time.time() * 1000)
+            t0 = time.perf_counter()
+            for i in range(cmd.Count):
+                wait = t0 + i * cmd.IntervalUs / 1_000_000 - time.perf_counter()
+                if wait > 0:
+                    time.sleep(wait)
+                offset_us = int((time.perf_counter() - t0) * 1_000_000)
+                try:
+                    data = self.i2c.read_i2c_block_data(a.I2cAddress, a.RegisterIndex, cmd.NumBytes)
+                except Exception as e:
+                    error = f"burst read {i} of {cmd.Count} failed: {e}"
+                    break
+                offsets_us.append(offset_us)
+                values.append(int.from_bytes(bytes(data), "big"))
+            if error is None:
+                burst = (start_ms, offsets_us, values)
+        return self._reply(
+            reply_to,
+            cmd.Bus,
+            cmd.TriggerId,
+            I2cOperation.ReadBurst,
+            None,
+            error,
+            burst=burst,
         )
 
     # ---- the OPS-452 expander guard ----

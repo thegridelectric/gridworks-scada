@@ -80,14 +80,17 @@ from sema_snapshot.sema.types.hvac_zone import HvacZone
 from sema_snapshot.sema.types.hydronic import Hydronic
 from sema_snapshot.sema.types.i2c_bit_address import I2cBitAddress
 from sema_snapshot.sema.types.i2c_bus import I2cBus
+from sema_snapshot.sema.types.i2c_ct_channel_config import I2cCtChannelConfig
 from sema_snapshot.sema.types.i2c_ct_interface_capability import (
     I2cCtInterfaceCapability,
 )
+from sema_snapshot.sema.types.i2c_ct_reader_component_gt import I2cCtReaderComponentGt
 from sema_snapshot.sema.types.i2c_dac_capability import I2cDacCapability
 from sema_snapshot.sema.types.i2c_dac_output_component_gt import I2cDacOutputComponentGt
 from sema_snapshot.sema.types.i2c_expander import I2cExpander
 from sema_snapshot.sema.types.i2c_mux import I2cMux
 from sema_snapshot.sema.types.i2c_read_bit import I2cReadBit
+from sema_snapshot.sema.types.i2c_read_burst import I2cReadBurst
 from sema_snapshot.sema.types.i2c_read_bytes import I2cReadBytes
 from sema_snapshot.sema.types.i2c_read_reg import I2cReadReg
 from sema_snapshot.sema.types.i2c_reg_address import I2cRegAddress
@@ -266,12 +269,15 @@ __all__ = [
     "Hydronic",
     "I2cBitAddress",
     "I2cBus",
+    "I2cCtChannelConfig",
     "I2cCtInterfaceCapability",
+    "I2cCtReaderComponentGt",
     "I2cDacCapability",
     "I2cDacOutputComponentGt",
     "I2cExpander",
     "I2cMux",
     "I2cReadBit",
+    "I2cReadBurst",
     "I2cReadBytes",
     "I2cReadReg",
     "I2cRegAddress",

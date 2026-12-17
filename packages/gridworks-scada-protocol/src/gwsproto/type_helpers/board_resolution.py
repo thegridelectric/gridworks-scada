@@ -7,17 +7,20 @@ from gwsproto.named_types.scada_device_type_gt import ScadaDeviceTypeGt
 
 class BoardNameKind(NamedTuple):
     """Where a board-resident component kind names its place on the board:
-    the component field holding the name, the board record's capability list,
-    and the field of that list's entries the name is matched against."""
+    the component field holding the name, the board record's capability
+    list (or its one capability, when singular), and the field of that
+    record the name is matched against."""
 
     component_field: str
     record_list: str
     entry_field: str
+    singular: bool = False
 
 
 GPIO_SENSOR = BoardNameKind("GpioName", "NativeGpioInputs", "Name")
 GPIO_RELAY = BoardNameKind("GpioName", "NativeGpioOutputs", "Name")
 I2C_THERMISTOR_READER = BoardNameKind("AdcName", "ThermistorAdcs", "Name")
+I2C_CT_READER = BoardNameKind("AdcName", "CtAdc", "Name", singular=True)
 I2C_RELAY = BoardNameKind("RelayName", "I2cRelays", "RelayName")
 I2C_DAC_OUTPUT = BoardNameKind("DacName", "Dacs", "DacName")
 
@@ -62,9 +65,12 @@ def check_board_resolution(
             )
         if kind is None:
             continue
-        names = {
-            getattr(e, kind.entry_field) for e in getattr(record, kind.record_list)
-        }
+        raw = getattr(record, kind.record_list)
+        if kind.singular:
+            entries = [raw] if raw is not None else []
+        else:
+            entries = list(raw or [])
+        names = {getattr(e, kind.entry_field) for e in entries}
         wanted = getattr(c, kind.component_field)
         if wanted not in names:
             raise ValueError(

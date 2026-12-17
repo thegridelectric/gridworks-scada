@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-13T00:49:02Z'
+  generated_at: '2026-12-14T14:11:12Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
@@ -92,12 +92,13 @@ initial_targets:
 - i2c.expander:000
 - i2c.mux:000
 - i2c.read.bit:000
+- i2c.read.burst:000
 - i2c.read.bytes:000
 - i2c.read.reg:000
 - i2c.reg.address:000
 - i2c.relay.capability:000
 - i2c.relay.component.gt:000
-- i2c.result:001
+- i2c.result:002
 - i2c.thermistor.channel.config:000
 - i2c.thermistor.interface.capability:000
 - i2c.thermistor.reader.component.gt:000
@@ -105,11 +106,11 @@ initial_targets:
 - i2c.write.byte:000
 - i2c.write.reg:001
 - latest.price:001
-- layout.lite:015
+- layout.lite:016
 - linear.one.dimensional.calibration:000
 - machine.states:000
 - maker.api.attribute.gt:001
-- new.command.tree:003
+- new.command.tree:004
 - pico.btu.meter.component.gt:000
 - pico.flow.module.component.gt:001
 - pico.tank.module.component.gt:012
@@ -120,7 +121,7 @@ initial_targets:
 - report.event:004
 - residential.tou.tariff:000
 - scada.board.component.gt:000
-- scada.control.capabilities:003
+- scada.control.capabilities:004
 - send.control.capabilities:000
 - send.layout:001
 - setpoint.belief:000
@@ -136,7 +137,7 @@ initial_targets:
 - slow.contract.rejection:000
 - slow.dispatch.contract:000
 - snapshot.spaceheat:003
-- spaceheat.node.gt:303
+- spaceheat.node.gt:304
 - spaceheat.telemetry.quantity.projection:001
 - synced.readings:000
 - ta.deed:000
@@ -171,7 +172,7 @@ initial_targets:
 - gw.top.state:000
 - gw.weather.forecast.fidelity:000
 - gw.zone.emitter.type:000
-- gw1.actor.class:014
+- gw1.actor.class:015
 - gw1.device.type:000
 - gw1.emission.method:000
 - gw1.heat.call.interpretation:000
@@ -198,7 +199,7 @@ initial_targets:
 - i2c.dac.type:000
 - i2c.expander.type:000
 - i2c.mux.type:000
-- i2c.operation:001
+- i2c.operation:002
 - log.level:000
 - market.price.unit:000
 - market.quantity.unit:000
@@ -367,8 +368,8 @@ worklist:
       '000':
         path: definitions/enums/gw.zone.emitter.type/000.yaml
     gw1.actor.class:
-      '014':
-        path: definitions/enums/gw1.actor.class/014.yaml
+      '015':
+        path: definitions/enums/gw1.actor.class/015.yaml
     gw1.device.type:
       '000':
         path: definitions/enums/gw1.device.type/000.yaml
@@ -451,8 +452,8 @@ worklist:
       '000':
         path: definitions/enums/i2c.mux.type/000.yaml
     i2c.operation:
-      '001':
-        path: definitions/enums/i2c.operation/001.yaml
+      '002':
+        path: definitions/enums/i2c.operation/002.yaml
     log.level:
       '000':
         path: definitions/enums/log.level/000.yaml
@@ -829,9 +830,15 @@ worklist:
     i2c.bus:
       '000':
         path: definitions/types/i2c.bus/000.yaml
+    i2c.ct.channel.config:
+      '000':
+        path: definitions/types/i2c.ct.channel.config/000.yaml
     i2c.ct.interface.capability:
       '000':
         path: definitions/types/i2c.ct.interface.capability/000.yaml
+    i2c.ct.reader.component.gt:
+      '000':
+        path: definitions/types/i2c.ct.reader.component.gt/000.yaml
     i2c.dac.capability:
       '000':
         path: definitions/types/i2c.dac.capability/000.yaml
@@ -847,6 +854,9 @@ worklist:
     i2c.read.bit:
       '000':
         path: definitions/types/i2c.read.bit/000.yaml
+    i2c.read.burst:
+      '000':
+        path: definitions/types/i2c.read.burst/000.yaml
     i2c.read.bytes:
       '000':
         path: definitions/types/i2c.read.bytes/000.yaml
@@ -863,8 +873,8 @@ worklist:
       '000':
         path: definitions/types/i2c.relay.component.gt/000.yaml
     i2c.result:
-      '001':
-        path: definitions/types/i2c.result/001.yaml
+      '002':
+        path: definitions/types/i2c.result/002.yaml
     i2c.thermistor.channel.config:
       '000':
         path: definitions/types/i2c.thermistor.channel.config/000.yaml
@@ -887,8 +897,8 @@ worklist:
       '001':
         path: definitions/types/latest.price/001.yaml
     layout.lite:
-      '015':
-        path: definitions/types/layout.lite/015.yaml
+      '016':
+        path: definitions/types/layout.lite/016.yaml
     linear.one.dimensional.calibration:
       '000':
         path: definitions/types/linear.one.dimensional.calibration/000.yaml
@@ -899,8 +909,8 @@ worklist:
       '001':
         path: definitions/types/maker.api.attribute.gt/001.yaml
     new.command.tree:
-      '003':
-        path: definitions/types/new.command.tree/003.yaml
+      '004':
+        path: definitions/types/new.command.tree/004.yaml
     pico.btu.meter.component.gt:
       '000':
         path: definitions/types/pico.btu.meter.component.gt/000.yaml
@@ -935,8 +945,8 @@ worklist:
       '000':
         path: definitions/types/scada.board.component.gt/000.yaml
     scada.control.capabilities:
-      '003':
-        path: definitions/types/scada.control.capabilities/003.yaml
+      '004':
+        path: definitions/types/scada.control.capabilities/004.yaml
     send.control.capabilities:
       '000':
         path: definitions/types/send.control.capabilities/000.yaml
@@ -983,8 +993,8 @@ worklist:
       '003':
         path: definitions/types/snapshot.spaceheat/003.yaml
     spaceheat.node.gt:
-      '303':
-        path: definitions/types/spaceheat.node.gt/303.yaml
+      '304':
+        path: definitions/types/spaceheat.node.gt/304.yaml
     spaceheat.telemetry.quantity.projection:
       '001':
         path: definitions/types/spaceheat.telemetry.quantity.projection/001.yaml

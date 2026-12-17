@@ -23,6 +23,9 @@ from gwsproto.data_classes.components.i2c_dac_output_component import (
 from gwsproto.data_classes.components.i2c_relay_component import (
     I2cRelayComponent,
 )
+from gwsproto.data_classes.components.i2c_ct_reader_component import (
+    I2cCtReaderComponent,
+)
 from gwsproto.data_classes.components.i2c_thermistor_reader_component import (
     I2cThermistorReaderComponent,
 )
@@ -51,6 +54,7 @@ __all__ = [
     "HubitatPollerComponent",
     "I2cDacOutputComponent",
     "I2cRelayComponent",
+    "I2cCtReaderComponent",
     "I2cThermistorReaderComponent",
     "PicoBtuMeterComponent",
     "PicoFlowModuleComponent",

@@ -217,6 +217,22 @@ class ThermistorInput(Device, ABC):
         """The thermistor whose temperature this channel reports."""
 
 
+class CtRead(NamedTuple):
+    """One CT channel's mean-removed RMS in microamps, or none with what
+    the device said of the read."""
+
+    microamps: Optional[int]
+    said: tuple[Said, ...]
+
+
+class CtInput(Device, ABC):
+    """The channels of one CT reader, each read when its actor asks."""
+
+    @abstractmethod
+    async def read(self, channel_name: SpaceheatName) -> CtRead:
+        """The current this channel reports, in microamps."""
+
+
 class Plant:
     def __init__(self) -> None:
         self.device_by_node: dict[SpaceheatName, Device] = {}

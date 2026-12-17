@@ -19,6 +19,7 @@ from gwsproto.data_classes.components import (
     ElectricMeterComponent,
     GpioRelayComponent,
     GpioSensorComponent,
+    I2cCtReaderComponent,
     I2cDacOutputComponent,
     I2cRelayComponent,
     I2cThermistorReaderComponent,
@@ -53,6 +54,7 @@ from relay_drives import (
     resolve_i2c_actuation,
 )
 from standing_plant import StandingPlantLink
+from ct_inputs import Ads1115CtInput, SilentCtInput, resolve_ct_adc
 from thermistor_inputs import Ads1115ThermistorInput, resolve_thermistor_adc
 
 
@@ -162,6 +164,11 @@ def device_behind(
                 },
             )
         return Ads1115ThermistorInput(adc)
+    if actor_class == ActorClass.I2cCtReader and isinstance(component, I2cCtReaderComponent):
+        adc = resolve_ct_adc(layout, node)
+        if component.board_component.simulated:
+            return SilentCtInput()
+        return Ads1115CtInput(adc)
     if actor_class == ActorClass.PowerMeter and isinstance(component, ElectricMeterComponent):
         meter_type = component.device_type.DeviceType
         if meter_type == SimDeviceType.SimPowerMeter:

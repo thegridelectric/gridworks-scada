@@ -12,7 +12,7 @@ from sema_snapshot.sema.types.state_machine import StateMachine
 
 
 class LayoutLite(SemaType):
-    """Sema: https://schemas.electricity.works/types/layout.lite/015"""
+    """Sema: https://schemas.electricity.works/types/layout.lite/016"""
 
     from_g_node_alias: LeftRightDot
     created_ms: UTCMilliseconds
@@ -26,7 +26,7 @@ class LayoutLite(SemaType):
     state_machines: list[StateMachine]
     tariff: ResidentialTouTariff
     type_name: Literal["layout.lite"] = "layout.lite"
-    version: Literal["015"] = "015"
+    version: Literal["016"] = "016"
 
     @model_validator(mode="after")
     def check_axiom_1(self) -> "LayoutLite":

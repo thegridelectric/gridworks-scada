@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/types/layout.lite/015"
+$id: "https://schemas.electricity.works/types/layout.lite/016"
 
 title: "layout.lite"
 type: object
@@ -53,7 +53,7 @@ properties:
   ShNodes:
     type: array
     items:
-      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/303"
+      $ref: "https://schemas.electricity.works/types/spaceheat.node.gt/304"
     description: >
       Spaceheat nodes available in the running SCADA context.
 
@@ -94,7 +94,7 @@ properties:
     const: "layout.lite"
 
   Version:
-    const: "015"
+    const: "016"
 
 required:
   - FromGNodeAlias
@@ -123,7 +123,7 @@ examples:
       "ZoneList": [],
       "CriticalZoneList": [],
       "ShNodes": [
-        {"Name": "s", "ActorClass": "PrimaryScada", "ShNodeId": "da9a0427-d6c0-44c0-b51c-492c1e580dc5", "TypeName": "spaceheat.node.gt", "Version": "303"}
+        {"Name": "s", "ActorClass": "PrimaryScada", "ShNodeId": "da9a0427-d6c0-44c0-b51c-492c1e580dc5", "TypeName": "spaceheat.node.gt", "Version": "304"}
       ],
       "DataChannels": [],
       "DerivedChannels": [],
@@ -349,7 +349,7 @@ examples:
         "Version": "000"
       },
       "TypeName": "layout.lite",
-      "Version": "015"
+      "Version": "016"
     }
 
 x-gridworks:
