@@ -882,6 +882,26 @@ class HydronicLayout:
                             "'rolling-dist-energy' but must use OutputUnit WattHours"
                         )
 
+                case "house-deficit":
+                    # The heat the house is owed, stepped each hour from the
+                    # distribution energy of the hour that ended.
+                    if list(dc.InputChannelNames) != ["last-hour-dist-energy"]:
+                        errors.append(
+                            f"DerivedChannel '{dc.Name}' uses strategy "
+                            "'house-deficit' but must declare InputChannelNames "
+                            "['last-hour-dist-energy']"
+                        )
+                    if dc.EmissionMethod != EmissionMethod.Periodic:
+                        errors.append(
+                            f"DerivedChannel '{dc.Name}' uses strategy "
+                            "'house-deficit' but must use EmissionMethod Periodic"
+                        )
+                    if dc.OutputUnit != Unit.WattHours:
+                        errors.append(
+                            f"DerivedChannel '{dc.Name}' uses strategy "
+                            "'house-deficit' but must use OutputUnit WattHours"
+                        )
+
                 case "system-model":
                     if dc.InputChannelNames:
                         errors.append(
