@@ -175,7 +175,7 @@ class ApiBtuMeter(PicoActorBase):
 
     @cached_property
     def async_btu_params_path(self) -> str:
-        return f"{self.name}/async-btu-params"
+        return f"{self.name}/ftp-box-params"
 
     @cached_property
     def multichannel_snapshot_path(self) -> str:
