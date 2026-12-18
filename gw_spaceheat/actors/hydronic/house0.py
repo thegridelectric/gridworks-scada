@@ -27,7 +27,7 @@ from gwsproto.names.hydronic_spaceheat.node_names import (
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from actors.hp_boss.sensing import DEFROST_SIGNATURES
 from actors.hydronic.cold import ColdJudgmentNode
-from actors.hydronic.shared import buffer_fresh
+from actors.hydronic.shared import buffer_fresh, near_term_rswt_f
 from sema_to_dc import zero_ten_power_on_volts_times_ten
 
 
@@ -608,7 +608,7 @@ class House0Hydronic(ColdJudgmentNode):
             max_buffer = self.ops.HeatingCurve.MaxEwtF
             max_rswt = 0
         else:
-            max_rswt = round(max(self.heating_forecast.RswtF[:3]), 1)
+            max_rswt = round(near_term_rswt_f(self.heating_forecast), 1)
             max_buffer = min(max_rswt, self.ops.HeatingCurve.MaxEwtF)
 
         buffer_full_ch_temp = self.data.latest_temperatures_f[buffer_full_ch]

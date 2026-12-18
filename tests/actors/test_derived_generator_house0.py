@@ -25,7 +25,7 @@ from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 from scada_app import ScadaApp
 from clock import ManualClock
-from gwsproto.enums import LocalControlTopState, LogLevel, Quantity, SeasonalStorageMode
+from gwsproto.enums import LocalControlTopState, LogLevel, MainAutoState, Quantity, SeasonalStorageMode, ServiceMode
 from gwsproto.named_types import Glitch
 from weather_source import ForecastPair, SimWeatherSource, WeatherSourceKind, seasonal_fill, sim_forecast
 from tests.utils.channel_data import set_latest_read_time
@@ -1054,3 +1054,48 @@ async def test_the_forecast_files_the_hours_load_and_the_carry_when_enabled(
     assert house is not None and lc is not None
     plain = actor.heating_forecast_from(list(house.Time), list(house.AvgPowerKw), actor.warmest_zone_setpoint_f())
     assert (house.RswtF[0] > plain.RswtF[0]) is enabled
+
+
+# The est-rswt channel: the RSWT the actor running the house judges the buffer against.
+def emitted_est_rswt(app: ScadaApp, auto_state: MainAutoState, forecasts: bool = True) -> list[SingleReading]:
+    """What one pass emits with `auto_state` running the house. The house as
+    forecast peaks at 125.25 F in its next three hours and local control's at
+    140 F; both are higher in the fourth hour, which does not count."""
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    assert actor is not None
+    [dc] = actor.est_rswt_channels
+    assert dc.Name == HCN.est_rswt
+    if forecasts:
+        day = a_day_of_forecast(actor)
+        later = [170.0] * 45
+        actor.data.heating_forecast = day.model_copy(update={"RswtF": [120.0, 125.25, 110.0, *later]})
+        actor.data.local_control_heating_forecast = day.model_copy(update={"RswtF": [130.0, 135.0, 140.0, *later]})
+    app.scada.auto_state = auto_state
+    emitted: list[SingleReading] = []
+    actor.emit_derived = emitted.append  # type: ignore[method-assign]
+    actor.handle_est_rswt(dc)
+    return emitted
+
+
+@pytest.mark.parametrize(
+    ("auto_state", "expected"),
+    [(MainAutoState.LocalControl, 14000), (MainAutoState.LeafTransactiveNode, 12525)],
+)
+def test_est_rswt_is_on_the_forecast_of_the_actor_in_charge(
+    app: ScadaApp, auto_state: MainAutoState, expected: int
+) -> None:
+    [reading] = emitted_est_rswt(app, auto_state)
+    assert (reading.ChannelName, reading.Value) == (HCN.est_rswt, expected)
+
+
+def test_est_rswt_is_silent_in_admin(app: ScadaApp) -> None:
+    assert emitted_est_rswt(app, MainAutoState.Dormant) == []
+
+
+def test_est_rswt_is_silent_before_the_first_forecast(app: ScadaApp) -> None:
+    assert emitted_est_rswt(app, MainAutoState.LocalControl, forecasts=False) == []
+
+
+def test_est_rswt_is_silent_when_not_heating(app: ScadaApp) -> None:
+    app.scada.data.ops = app.scada.data.ops.model_copy(update={"ServiceMode": ServiceMode.Cooling})
+    assert emitted_est_rswt(app, MainAutoState.LocalControl) == []

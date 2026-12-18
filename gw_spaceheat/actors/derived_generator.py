@@ -15,13 +15,13 @@ from gwproactor import MonitoredName
 from gwproactor.message import PatInternalWatchdogMessage
 
 import tou_schedule
-from actors.hydronic.shared import buffer_fresh
+from actors.hydronic.shared import buffer_fresh, near_term_rswt_f
 from actors.sh_node_actor import ShNodeActor
 from tou_schedule import Window
 from gwsproto.data_classes.derived_channel import DerivedChannel
 from gwsproto.conversions.temperature import convert_temp_to_f
 from gwsproto.enums import (
-    Unit, HeatCallInterpretation, TelemetryName,
+    MainAutoState, Unit, HeatCallInterpretation, TelemetryName,
     SeasonalStorageMode, ServiceMode, TouPeriod
 )
 from gwsproto.named_types import (
@@ -121,12 +121,14 @@ class DerivedGenerator(ShNodeActor):
             "system-model": self.handle_system_model,
             "rolling-dist-energy": self.handle_rolling_dist_energy_input,
             "house-deficit": self.handle_house_deficit_input,
+            "est-rswt": self.handle_est_rswt,
         }
 
         self.derived_by_input: dict[str, list[DerivedChannel]] = {}
         self.system_models: list[DerivedChannel] = []
         self.rolling_dist_energy_channels: list[DerivedChannel] = []
         self.house_deficit_channels: list[DerivedChannel] = []
+        self.est_rswt_channels: list[DerivedChannel] = []
         self.heat_call_history = HeatCallHistory()
         self.deficit_config = self._deficit_config()
         self.deficit_file = Path(f"{self.settings.paths.data_dir}/house_deficit.json")
@@ -189,6 +191,13 @@ class DerivedGenerator(ShNodeActor):
             if dc.InputChannelNames:
                 for ch in dc.InputChannelNames:
                     self.derived_by_input.setdefault(ch, []).append(dc)
+            elif dc.Strategy == "est-rswt":
+                if dc.OutputUnit != Unit.FahrenheitX100:
+                    raise RuntimeError(
+                        f"Est-rswt DerivedChannel '{dc.Name}' must use "
+                        f"OutputUnit FahrenheitX100, not {dc.OutputUnit}"
+                    )
+                self.est_rswt_channels.append(dc)
             else:
                 self.system_models.append(dc)
 
@@ -299,6 +308,7 @@ class DerivedGenerator(ShNodeActor):
             handled.update(dcs)
         
         handled.update(self.system_models)
+        handled.update(self.est_rswt_channels)
         handled_names = {dc.Name for dc in handled}
         expected = {
             dc.Name
@@ -805,6 +815,36 @@ class DerivedGenerator(ShNodeActor):
             )
         )
 
+    def forecast_in_charge(self) -> HeatingForecast | None:
+        """The heating forecast of the actor running the house: local
+        control's, with the overestimation, or the house as forecast for the
+        leaf ally. None in admin, when neither runs it, and before the first
+        forecast."""
+        match self.services.prime_actor.auto_state:
+            case MainAutoState.LocalControl:
+                return self.data.local_control_heating_forecast
+            case MainAutoState.LeafTransactiveNode:
+                return self.data.heating_forecast
+            case _:
+                return None
+
+    def handle_est_rswt(self, dc: DerivedChannel, payload: SingleReading | None = None) -> None:
+        """Once per main-loop pass: emit the RSWT the actor running the house
+        judges the buffer against. Nothing is emitted when no actor does, or,
+        like usable energy, when the house is not heating."""
+        if self.ops.ServiceMode != ServiceMode.Heating:
+            return
+        forecast = self.forecast_in_charge()
+        if forecast is None:
+            return
+        self.emit_derived(
+            SingleReading(
+                ChannelName=dc.Name,
+                Value=round(near_term_rswt_f(forecast) * 100),
+                ScadaReadTimeUnixMs=int(time.time() * 1000),
+            )
+        )
+
     def start(self) -> None:
         self.services.add_task(
             asyncio.create_task(self.main(), name="Derived Generator keepalive")
@@ -842,6 +882,9 @@ class DerivedGenerator(ShNodeActor):
 
             for dc in self.system_models:
                 self.handle_system_model(dc)
+
+            for dc in self.est_rswt_channels:
+                self.handle_est_rswt(dc)
 
             for dc in self.rolling_dist_energy_channels:
                 self.tick_rolling_dist_energy(dc)

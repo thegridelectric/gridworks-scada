@@ -1328,6 +1328,21 @@
     {
       "TypeName": "derived.channel.gt",
       "Version": "003",
+      "Id": "8944fd44-2e48-46ae-a518-e0c534c3bb6e",
+      "Name": "est-rswt",
+      "CreatedByNodeName": "derived-generator",
+      "Strategy": "est-rswt",
+      "InputChannelNames": [],
+      "OutputUnit": "FahrenheitX100",
+      "OutputQuantity": "Temperature",
+      "EmissionMethod": "Periodic",
+      "EmitPeriodS": 60,
+      "DisplayName": "Estimated RSWT F X 100",
+      "TerminalAssetAlias": "d1.isone.ct.newhaven.hazel1.ta"
+    },
+    {
+      "TypeName": "derived.channel.gt",
+      "Version": "003",
       "Id": "6eb198eb-7e4f-457d-a6a0-ce36d93aa8c1",
       "Name": "zone1-main-heat-call",
       "CreatedByNodeName": "derived-generator",
