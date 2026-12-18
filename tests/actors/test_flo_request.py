@@ -23,6 +23,7 @@ from actors.ltn.flo_request import (
     seconds_to_slot_start,
 )
 from heating_curve import load_forecast_kwh, rswt_f
+from house_deficit import DeficitConfig
 from gwsproto.enums import MarketPriceUnit, MarketProductName, MarketQuantityUnit, SeasonalStorageMode, WeatherForecastFidelity
 from gwsproto.named_types import (
     FloOptimalPath,
@@ -96,6 +97,9 @@ def build(**overrides):
         created_ms=NOW_S * 1000,
     )
     kwargs.update(overrides)
+    # Not setdefault: from_ops raises on a malformed word, also when a config is passed.
+    if "deficit_config" not in kwargs:
+        kwargs["deficit_config"] = DeficitConfig.from_ops(kwargs["ops"])
     if "prices" not in kwargs:
         kwargs["prices"] = price_forecast(first_slot_s=kwargs["start_unix_s"])
     return build_flo_params(**kwargs)
@@ -243,3 +247,54 @@ def test_the_slot_does_not_move_at_a_clock_change() -> None:
     (07:00Z) and the bid would miss the price. Spring forward the same."""
     assert next_slot_start_s(utc_seconds("2026-11-01T05:57:00Z")) == utc_seconds("2026-11-01T06:00:00Z")
     assert next_slot_start_s(utc_seconds("2026-03-08T06:57:00Z")) == utc_seconds("2026-03-08T07:00:00Z")
+
+
+def ops_with(**experimental: object) -> OperationalParams:
+    data = json.loads((CONFIG / "gw.house0.willow.operational.params.json").read_text())
+    data["FloTuning"]["Experimental"].update(experimental)
+    return OperationalParams.model_validate(data)
+
+
+def test_an_untracked_deficit_leaves_the_tuning_alone() -> None:
+    o = ops_with()
+    assert build(ops=o, deficit_kwh=2.0).Tuning == o.FloTuning
+
+
+def test_a_tracked_but_not_enabled_deficit_hands_the_flo_the_curve_but_stays_off() -> None:
+    """Shadow mode: the FLO ignores the deficit without DeficitEnabled, but the
+    request carries what a re-run needs to turn it on."""
+    o = ops_with(DeficitMaxKwh=4.0, DeficitKFPerKwhList=[0.5])
+    experimental = build(ops=o, deficit_kwh=2.0).Tuning.Experimental
+    assert "DeficitEnabled" not in experimental
+    assert experimental["Rho"] == o.HeatingCurve.RhoTimes100 / 100
+    assert experimental["ChcMassFlowKgH"] == float(o.HeatingCurve.ChcMassFlowKgH)
+    assert experimental["InitialDeficitKwh"] == 2.0
+    off = build(ops=ops_with(DeficitEnabled=False, DeficitMaxKwh=4.0, DeficitKFPerKwhList=[0.5])).Tuning.Experimental
+    assert off["DeficitEnabled"] is False and "Rho" in off
+
+
+def test_an_enabled_deficit_hands_the_flo_the_curve_rho_and_the_deficit() -> None:
+    o = ops_with(DeficitEnabled=True, DeficitMaxKwh=4.0, DeficitKFPerKwhList=[0.5])
+    curve = o.HeatingCurve
+    experimental = build(ops=o, deficit_kwh=2.3456).Tuning.Experimental
+    assert experimental["DeficitEnabled"] is True and experimental["DeficitMaxKwh"] == 4.0
+    assert experimental["ChcDeltaTInterceptF"] == curve.ChcDeltaTInterceptF
+    assert experimental["ChcDeltaTSwtCoeff"] == curve.ChcDeltaTSwtCoeff
+    assert experimental["ChcMassFlowKgH"] == float(curve.ChcMassFlowKgH)
+    assert experimental["Rho"] == curve.RhoTimes100 / 100
+    assert experimental["InitialDeficitKwh"] == 2.346
+    assert experimental["DeficitKFPerKwhList"] == [0.5]
+    # The ops word itself is not changed, and an unknown deficit is none.
+    assert "Rho" not in o.FloTuning.Experimental
+    assert build(ops=o).Tuning.Experimental["InitialDeficitKwh"] == 0.0
+
+
+def test_an_enabled_deficit_the_scada_does_not_track_is_handed_on_as_disabled() -> None:
+    for o in (
+        ops_with(DeficitEnabled=True),
+        ops_with(DeficitEnabled=True, DeficitMaxKwh=-1.0, DeficitKFPerKwhList=[0.5]),
+        # Two k for willow's one zone.
+        ops_with(DeficitEnabled=True, DeficitMaxKwh=4.0, DeficitKFPerKwhList=[0.5, 0.5]),
+    ):
+        experimental = build(ops=o, deficit_config=None, deficit_kwh=2.0).Tuning.Experimental
+        assert experimental["DeficitEnabled"] is False and "Rho" not in experimental
