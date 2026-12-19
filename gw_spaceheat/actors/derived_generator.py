@@ -65,7 +65,6 @@ class SimpleFallingEdgeSetpointState:
     latest_gw_temp_f: float | None = None
     heat_call_active: bool | None = None
     last_emitted_setpoint_f: float = 1e9
-    last_logged_phase: SetpointPhase | None = None
 
 
 class DerivedHandler(Protocol):
@@ -95,6 +94,7 @@ def as_unit(encoding: Unit | TelemetryName) -> Unit | TelemetryName:
 class DerivedGenerator(ShNodeActor):
     MAIN_LOOP_SLEEP_SECONDS = 60
     ROLLING_DIST_WINDOW_MINUTES = 60
+    SETPOINT_LOG_S = 600
 
     def __init__(self, name: str, services: ScadaAppInterface):
         super().__init__(name, services)
@@ -154,7 +154,7 @@ class DerivedGenerator(ShNodeActor):
         self.simple_falling_edge_setpoint_states: dict[str, SimpleFallingEdgeSetpointState] = {}
         self.last_emitted: dict[str, int] = {}
         self.next_period_boundary_ts: dict[str, float] = {} # channel name, unix seconds
-        self.next_phase_log_boundary_ts: dict[str, float] = {}
+        self.next_setpoint_log_ts: float | None = None
         self.init_derived_channels()
 
     def derived_channels_created(self) -> set[str]:
@@ -490,20 +490,26 @@ class DerivedGenerator(ShNodeActor):
     def _next_period_boundary(now: float, period: int) -> float:
         return ((int(now) // period) + 1) * period
 
-    def _advance_period_boundary(
-        self,
-        dc_name: str,
-        now: float,
-        period: int,
-        boundaries: dict[str, float] | None = None,
-    ) -> None:
+    def _advance_period_boundary(self, dc_name: str, now: float, period: int) -> None:
         """Advance a channel's period boundary in whole `period` steps until it is
         in the future, so a gap in input readings yields one emission rather than
         a burst of catch-up emissions on subsequent readings."""
-        if boundaries is None:
-            boundaries = self.next_period_boundary_ts
-        while boundaries[dc_name] <= now:
-            boundaries[dc_name] += period
+        while self.next_period_boundary_ts[dc_name] <= now:
+            self.next_period_boundary_ts[dc_name] += period
+
+    def log_setpoints(self, now: float) -> None:
+        """One line every SETPOINT_LOG_S, on the clock's boundary, with every
+        zone's learned setpoint, room temperature, heat call and phase."""
+        if self.next_setpoint_log_ts is not None and now < self.next_setpoint_log_ts:
+            return
+        self.next_setpoint_log_ts = self._next_period_boundary(now, self.SETPOINT_LOG_S)
+        parts: list[str] = []
+        for name, st in self.simple_falling_edge_setpoint_states.items():
+            setpoint = "n/a" if st.setpoint_f is None else f"{st.setpoint_f:.1f} F"
+            room = "n/a" if st.latest_gw_temp_f is None else f"{st.latest_gw_temp_f:.1f} F"
+            call = "n/a" if st.heat_call_active is None else ("on" if st.heat_call_active else "off")
+            parts.append(f"{name} {setpoint} (room {room}, call {call}, {st.phase.name})")
+        self.log("Setpoints: " + "; ".join(parts))
 
     def handle_heat_call(self, dc: DerivedChannel, payload: SingleReading | None = None) -> None:
         """
@@ -704,24 +710,10 @@ class DerivedGenerator(ShNodeActor):
                 else:
                     state.phase = SetpointPhase.SuspectZoneAboveSetpoint
 
-        phase_changed = state.phase != state.last_logged_phase
-
         assert dc.EmitPeriodS is not None
         period = dc.EmitPeriodS
         now = time.time()
-
-        next_phase_log_ts = self.next_phase_log_boundary_ts.get(dc.Name)
-        if next_phase_log_ts is None:
-            next_phase_log_ts = self._next_period_boundary(now, period)
-            self.next_phase_log_boundary_ts[dc.Name] = next_phase_log_ts
-
-        phase_log_periodic_due = now >= next_phase_log_ts
-
-        if phase_changed or phase_log_periodic_due:
-            self.log(f"Setpoint {dc.Name}: phase={state.phase.name}")
-            state.last_logged_phase = state.phase
-            if phase_log_periodic_due:
-                self._advance_period_boundary(dc.Name, now, period, self.next_phase_log_boundary_ts)
+        self.log_setpoints(now)
 
         if state.setpoint_f is None:
             return
@@ -743,7 +735,6 @@ class DerivedGenerator(ShNodeActor):
         should_emit = changed or periodic_due
 
         if should_emit:
-            self.log(f"Setpoint {dc.Name}: {state.setpoint_f} F phase={state.phase}")
             self.emit_derived(
                 SingleReading(
                     ChannelName=dc.Name,

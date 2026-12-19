@@ -94,6 +94,7 @@ class NolanLcBufferOnlyEvent(SemaEnum):
 class NolanBufferOnlyTou(NolanHydronic):
     MAIN_LOOP_SLEEP_SECONDS = 300
     TOU_CHECK_S = 60.0
+    BAND_LOG_S = 600
 
     REQUIRED_NODES = (
         NolanNodeNames.iso_valve_relay,
@@ -223,6 +224,7 @@ class NolanBufferOnlyTou(NolanHydronic):
             )
         ]
         self.buffer_full: bool = False
+        self.next_band_log: Optional[datetime] = None
         # Whether the hp-boss was last commanded to a closed call.
         self.call_closed: Optional[bool] = None
         self.house_cold = False
@@ -331,6 +333,23 @@ class NolanBufferOnlyTou(NolanHydronic):
                 self.log(f"buffer wants charge: depth1 {top.f:.1f} F")
             self.buffer_full = False
 
+    def log_band(self, now: datetime) -> None:
+        """One line every BAND_LOG_S with the buffer against its band, so
+        the log shows why the call is where it is between latch changes."""
+        if self.next_band_log is not None and now < self.next_band_log:
+            return
+        self.next_band_log = now + timedelta(seconds=self.BAND_LOG_S)
+        top = self.channel_temperature(HCN.buffer.depth1)
+        bottom = self.channel_temperature(HCN.buffer.depth3)
+        top_s = "n/a" if top is None else f"{top.f:.1f}"
+        bottom_s = "n/a" if bottom is None else f"{bottom.f:.1f}"
+        self.log(
+            f"band: depth1 {top_s} F, depth3 {bottom_s} F "
+            f"(charge below {self.family.BufferChargeF}, full at {self.family.BufferFullF}); "
+            f"buffer_full={self.buffer_full}, offpeak={self.offpeak(now)}, "
+            f"call {'closed' if self.call_closed else 'open'}, {self.call_state}"
+        )
+
     def offpeak(self, now: datetime) -> bool:
         """Outside every on-peak window, and not within the heat pump's
         call-open lead of one opening; the lead pads the start of each
@@ -398,6 +417,7 @@ class NolanBufferOnlyTou(NolanHydronic):
             self.leave_cold_state(now)
         if self.top_state == LocalControlTopState.Normal:
             self.update_band()
+            self.log_band(now)
             wanted = self.offpeak(now) and not self.buffer_full
             if wanted and self.call_state == NolanLcBufferOnlyState.HpCallOff:
                 self.command_call(True)
