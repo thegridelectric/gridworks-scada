@@ -15,7 +15,7 @@ from gwsproto.enums import (
     ChangeRelayState,
     TurnHpOnOff,
 )
-from gwsproto.named_types import FsmEvent, ZoneCallCircuit
+from gwsproto.named_types import FsmEvent, HeatingForecast, ZoneCallCircuit
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 
 from actors.command_node import CommandNode
@@ -35,6 +35,17 @@ DISPATCH_CHANNELS_BY_LAYOUT: dict[str, tuple[str, ...]] = {
 def dispatch_channels(layout: HydronicLayout) -> tuple[str, ...]:
     """The channels this layout's family needs to judge the buffer."""
     return DISPATCH_CHANNELS_BY_LAYOUT[layout.layout_type_name]
+
+
+# How many hours of the heating forecast the buffer is judged against.
+NEAR_TERM_HOURS = 3
+
+
+def near_term_rswt_f(forecast: HeatingForecast) -> float:
+    """The highest RSWT over the forecast's next NEAR_TERM_HOURS hours: what
+    the buffer is judged full or empty against, and what the near-term-rswt channel
+    reports."""
+    return max(forecast.RswtF[:NEAR_TERM_HOURS])
 
 
 def buffer_fresh(data: ScadaData, layout: HydronicLayout) -> bool:
@@ -266,8 +277,8 @@ class HydronicNode(CommandNode):
             return False
 
         # Conservative near-term requirement (next ~3 hours)
-        max_rswt = max(self.heating_forecast.RswtF[:3])
-        max_delta_t = max(self.heating_forecast.RswtDeltaTF[:3])
+        max_rswt = near_term_rswt_f(self.heating_forecast)
+        max_delta_t = max(self.heating_forecast.RswtDeltaTF[:NEAR_TERM_HOURS])
         if all_tanks_leaf_ally and self.ops.FamilyParams.KeepBufferFull:
             min_buffer_temp_f = round(max_rswt - max_delta_t, 1)
         else:
