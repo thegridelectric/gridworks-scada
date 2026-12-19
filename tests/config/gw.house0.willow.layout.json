@@ -1427,15 +1427,15 @@
       "TypeName": "derived.channel.gt",
       "Version": "003",
       "Id": "c996a405-555a-4c74-8a18-51752a3321cc",
-      "Name": "est-rswt",
+      "Name": "near-term-rswt",
       "CreatedByNodeName": "derived-generator",
-      "Strategy": "est-rswt",
+      "Strategy": "near-term-rswt",
       "InputChannelNames": [],
       "OutputUnit": "FahrenheitX100",
       "OutputQuantity": "Temperature",
       "EmissionMethod": "Periodic",
       "EmitPeriodS": 60,
-      "DisplayName": "Estimated RSWT F X 100",
+      "DisplayName": "Near-term RSWT F X 100",
       "TerminalAssetAlias": "d1.isone.ct.newhaven.willow1.ta"
     },
     {

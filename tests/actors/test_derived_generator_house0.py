@@ -1056,15 +1056,15 @@ async def test_the_forecast_files_the_hours_load_and_the_carry_when_enabled(
     assert (house.RswtF[0] > plain.RswtF[0]) is enabled
 
 
-# The est-rswt channel: the RSWT the actor running the house judges the buffer against.
-def emitted_est_rswt(app: ScadaApp, auto_state: MainAutoState, forecasts: bool = True) -> list[SingleReading]:
+# The near-term-rswt channel: the RSWT the actor running the house judges the buffer against.
+def emitted_near_term_rswt(app: ScadaApp, auto_state: MainAutoState, forecasts: bool = True) -> list[SingleReading]:
     """What one pass emits with `auto_state` running the house. The house as
     forecast peaks at 125.25 F in its next three hours and local control's at
     140 F; both are higher in the fourth hour, which does not count."""
     actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
     assert actor is not None
-    [dc] = actor.est_rswt_channels
-    assert dc.Name == HCN.est_rswt
+    [dc] = actor.near_term_rswt_channels
+    assert dc.Name == HCN.near_term_rswt
     if forecasts:
         day = a_day_of_forecast(actor)
         later = [170.0] * 45
@@ -1073,7 +1073,7 @@ def emitted_est_rswt(app: ScadaApp, auto_state: MainAutoState, forecasts: bool =
     app.scada.auto_state = auto_state
     emitted: list[SingleReading] = []
     actor.emit_derived = emitted.append  # type: ignore[method-assign]
-    actor.handle_est_rswt(dc)
+    actor.handle_near_term_rswt(dc)
     return emitted
 
 
@@ -1081,21 +1081,21 @@ def emitted_est_rswt(app: ScadaApp, auto_state: MainAutoState, forecasts: bool =
     ("auto_state", "expected"),
     [(MainAutoState.LocalControl, 14000), (MainAutoState.LeafTransactiveNode, 12525)],
 )
-def test_est_rswt_is_on_the_forecast_of_the_actor_in_charge(
+def test_near_term_rswt_is_on_the_forecast_of_the_actor_in_charge(
     app: ScadaApp, auto_state: MainAutoState, expected: int
 ) -> None:
-    [reading] = emitted_est_rswt(app, auto_state)
-    assert (reading.ChannelName, reading.Value) == (HCN.est_rswt, expected)
+    [reading] = emitted_near_term_rswt(app, auto_state)
+    assert (reading.ChannelName, reading.Value) == (HCN.near_term_rswt, expected)
 
 
-def test_est_rswt_is_silent_in_admin(app: ScadaApp) -> None:
-    assert emitted_est_rswt(app, MainAutoState.Dormant) == []
+def test_near_term_rswt_is_silent_in_admin(app: ScadaApp) -> None:
+    assert emitted_near_term_rswt(app, MainAutoState.Dormant) == []
 
 
-def test_est_rswt_is_silent_before_the_first_forecast(app: ScadaApp) -> None:
-    assert emitted_est_rswt(app, MainAutoState.LocalControl, forecasts=False) == []
+def test_near_term_rswt_is_silent_before_the_first_forecast(app: ScadaApp) -> None:
+    assert emitted_near_term_rswt(app, MainAutoState.LocalControl, forecasts=False) == []
 
 
-def test_est_rswt_is_silent_when_not_heating(app: ScadaApp) -> None:
+def test_near_term_rswt_is_silent_when_not_heating(app: ScadaApp) -> None:
     app.scada.data.ops = app.scada.data.ops.model_copy(update={"ServiceMode": ServiceMode.Cooling})
-    assert emitted_est_rswt(app, MainAutoState.LocalControl) == []
+    assert emitted_near_term_rswt(app, MainAutoState.LocalControl) == []

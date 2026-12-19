@@ -125,7 +125,7 @@ class HydronicSpaceheatChannelNames:
     usable_energy = "usable-energy"
     last_hour_dist_energy = "last-hour-dist-energy"
     house_deficit = "house-deficit"
-    est_rswt = "est-rswt"
+    near_term_rswt = "near-term-rswt"
 
     dist_010v = "dist-010v"
     primary_010v = "primary-010v"

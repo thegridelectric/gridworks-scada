@@ -902,23 +902,23 @@ class HydronicLayout:
                             "'house-deficit' but must use OutputUnit WattHours"
                         )
 
-                case "est-rswt":
+                case "near-term-rswt":
                     # The RSWT the actor running the house judges the buffer
                     # against, read from its heating forecast.
                     if dc.InputChannelNames:
                         errors.append(
                             f"DerivedChannel '{dc.Name}' uses strategy "
-                            "'est-rswt' but must not declare InputChannelNames"
+                            "'near-term-rswt' but must not declare InputChannelNames"
                         )
                     if dc.EmissionMethod != EmissionMethod.Periodic:
                         errors.append(
                             f"DerivedChannel '{dc.Name}' uses strategy "
-                            "'est-rswt' but must use EmissionMethod Periodic"
+                            "'near-term-rswt' but must use EmissionMethod Periodic"
                         )
                     if dc.OutputUnit != Unit.FahrenheitX100:
                         errors.append(
                             f"DerivedChannel '{dc.Name}' uses strategy "
-                            "'est-rswt' but must use OutputUnit FahrenheitX100"
+                            "'near-term-rswt' but must use OutputUnit FahrenheitX100"
                         )
 
                 case "system-model":

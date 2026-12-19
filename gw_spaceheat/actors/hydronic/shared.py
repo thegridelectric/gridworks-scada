@@ -43,7 +43,7 @@ NEAR_TERM_HOURS = 3
 
 def near_term_rswt_f(forecast: HeatingForecast) -> float:
     """The highest RSWT over the forecast's next NEAR_TERM_HOURS hours: what
-    the buffer is judged full or empty against, and what the est-rswt channel
+    the buffer is judged full or empty against, and what the near-term-rswt channel
     reports."""
     return max(forecast.RswtF[:NEAR_TERM_HOURS])
 
