@@ -41,6 +41,9 @@ enum:
 - SamsungAM048CNBFCB
 - ArcticMAHRW030ZA
 - Gw108RevC
+- YhdcSct013100
+- MagnelabSct0300050
+- YhdcSct006
 default: EgaugePowerMeter
 x-gridworks:
   owner: gridworks-energy
@@ -115,3 +118,12 @@ x-gridworks:
       Two compressors in one outdoor unit; no indoor unit and no indoor control box.
       The remote on/off dry contact (CN33) is on the unit. Category-level data on
       its hp.device.type.gt record.
+    YhdcSct013100: >
+      YHDC SCT013-100 split-core current transformer, 100 A : 50 mA (ratio 2000).
+      (was MakeModel YHDC__SCT013100)
+    MagnelabSct0300050: >
+      Magnelab SCT-0300-050 split-core current transformer, 50 A : 25 mA (ratio 2000).
+      (was MakeModel MAGNELAB__SCT0300050)
+    YhdcSct006: >
+      YHDC SCT006 split-core current transformer, 20 A : 25 mA (ratio 800); the
+      circulator CT on a Gw101.

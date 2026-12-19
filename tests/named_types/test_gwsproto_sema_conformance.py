@@ -109,6 +109,13 @@ KNOWN_SHAPE_DRIFT: dict[str, conformance.ShapeDrift] = {}
 
 KNOWN_FORMAT_ISSUES: set[str] = set()
 
+# Words the snapshot holds at a second version the scada does not decode,
+# keyed "<category> <name>". pico.btu.meter.component.gt 000 is published
+# and embedded in field layouts, so the layout words accept it beside 001;
+# the scada's twin is 001 and the scada loads only layouts at 001. The
+# entry retires when the layout words drop 000.
+KNOWN_MULTI_VERSION: set[str] = {"type pico.btu.meter.component.gt"}
+
 # --- reverse: snapshot words with no gwsproto twin (burn down) ---
 SNAPSHOT_UNMIRRORED_TYPES: set[str] = set()
 # relay.energization.state reaches the closure through a layout word; no
@@ -139,7 +146,11 @@ def test_type_version_drift_only_known(report: conformance.Report) -> None:
 def test_snapshot_holds_one_version_per_word(report: conformance.Report) -> None:
     """A scada speaks exactly one version of each word; a second version in
     the snapshot is a sema-side dependent bound off the pin."""
-    assert report.multi_version == [], report.multi_version
+    actual = {entry.split(":")[0] for entry in report.multi_version}
+    assert actual == KNOWN_MULTI_VERSION, (
+        f"new={sorted(actual - KNOWN_MULTI_VERSION)} "
+        f"fixed={sorted(KNOWN_MULTI_VERSION - actual)}\n" + "\n".join(report.multi_version)
+    )
 
 
 def test_enum_default_drift_only_known(report: conformance.Report) -> None:

@@ -32,13 +32,16 @@ types:
         summary: "Initial Sema version"
 
   async.btu.params:
-    latest_version: "100"
+    latest_version: "120"
     versioning_strategy: "literal"
     versions:
-      "100":
+      "120":
         summary: >
-          - PicoBoardVariant: add
-          - MicropythonVersion: add
+          - ReadCtVoltage, CtChannelName, AsyncCaptureDeltaCtVoltsX100: remove (120 reads the CT as RMS currents, not a peak voltage)
+          - ReadCt: add
+          - CtFundamentalChannelName, CtPlainChannelName, CtDeviceType, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000, AsyncCaptureDeltaCtMicroAmps: add, present iff ReadCt
+          - ReadFlow: add, true (a 110 pico always has a flow meter)
+          - FlowChannelName, SendHz, GallonsPerPulse, AsyncCaptureDeltaGpmX100: now optional, present iff ReadFlow
 
   baseurl.failure.alert:
     latest_version: "100"
@@ -867,9 +870,18 @@ types:
         summary: "- ShNodes: spaceheat.node.gt:303 -> 304"
 
   pico.btu.meter.component.gt:
-    latest_version: "000"
+    latest_version: "001"
     versioning_strategy: "literal"
     versions:
+      "001":
+        summary: >
+          - ReadCtVoltage, CtChannelName, AsyncCaptureDeltaCtVoltsX100: remove (the CT is read as RMS currents, not a peak voltage)
+          - ReadCt: add
+          - CtFundamentalChannelName, CtPlainChannelName, CtDeviceType, MainsHz, CtRatio, CtPrimaryTurns, CtBurdenOhms, CtGainX1000, AsyncCaptureDeltaCtMicroAmps: add, present iff ReadCt
+          - ReadTemps: add
+          - HotChannelName, ColdChannelName, TempCalcMethod, ThermistorBeta, AsyncCaptureDeltaCelsiusX100: now optional, present iff ReadTemps
+          - ReadFlow: add
+          - FlowChannelName, SendHz, FlowMeterType, HzCalcMethod, GpmFromHzMethod, GallonsPerPulse, AsyncCaptureDeltaGpmX100: now optional, present iff ReadFlow
       "000":
         summary: "Initial Sema version (flattened from the scada PicoBtuMeterComponentGt runtime). ComponentAttributeClassId (cac UUID) -> DeviceType (gw1.device.type value, pascal.case): the device type lived on the referenced cac, not the component. FlowMeterType: spaceheat.make.model enum value -> gw1.device.type value (pascal.case); the device-type enum is articulated by the hardware layout. ConfigList dropped."
 
@@ -881,6 +893,13 @@ types:
         summary: >
           - ComponentAttributeClassId (cac UUID) -> DeviceType (gw1.device.type value, pascal.case). Context-dependent: the device type lived on the referenced cac, not the component.
           - FlowMeterType: spaceheat.make.model enum value -> gw1.device.type value (pascal.case); the device-type enum is articulated by the hardware layout.
+
+  pico.heartbeat:
+    latest_version: "001"
+    versioning_strategy: "literal"
+    versions:
+      "001":
+        summary: "- RssiDbm: add, optional (the WiFi link's signal strength; absent on a wired link)"
 
   pico.tank.module.component.gt:
     latest_version: "012"
@@ -1550,6 +1569,12 @@ enums:
       "000": {}
 
   pico.cycler.state:
+    enum_type: "versioned"
+    note: "This enum is versioned; new versions are additive only."
+    versions:
+      "000": {}
+
+  pico.reset.cause:
     enum_type: "versioned"
     note: "This enum is versioned; new versions are additive only."
     versions:

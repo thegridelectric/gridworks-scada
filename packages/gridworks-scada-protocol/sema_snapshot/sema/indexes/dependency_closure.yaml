@@ -45,10 +45,13 @@ types:
       types: []
       versionless_types: []
   async.btu.params:
-    '100':
+    '120':
       enums:
       - pico.board.variant:000
       formats:
+      - firmware.commit
+      - mac.address
+      - pascal.case
       - positive.float
       - positive.int
       - spaceheat.name
@@ -577,6 +580,7 @@ types:
       - i2c.thermistor.reader.component.gt:000
       - maker.api.attribute.gt:001
       - pico.btu.meter.component.gt:000
+      - pico.btu.meter.component.gt:001
       - pico.flow.module.component.gt:001
       - pico.tank.module.component.gt:012
       - relay.control.config:000
@@ -681,6 +685,7 @@ types:
       - i2c.thermistor.reader.component.gt:000
       - maker.api.attribute.gt:001
       - pico.btu.meter.component.gt:000
+      - pico.btu.meter.component.gt:001
       - pico.flow.module.component.gt:001
       - pico.tank.module.component.gt:012
       - relay.control.config:000
@@ -822,6 +827,7 @@ types:
       - i2c.thermistor.interface.capability:000
       - i2c.thermistor.reader.component.gt:000
       - pico.btu.meter.component.gt:000
+      - pico.btu.meter.component.gt:001
       - pico.tank.module.component.gt:012
       - relay.control.config:000
       - scada.board.component.gt:000
@@ -1543,6 +1549,20 @@ types:
       - uuid4.str
       types: []
       versionless_types: []
+    '001':
+      enums:
+      - gpm.from.hz.method:000
+      - hz.calc.method:001
+      - pico.board.variant:000
+      - temp.calc.method:000
+      formats:
+      - pascal.case
+      - positive.float
+      - positive.int
+      - spaceheat.name
+      - uuid4.str
+      types: []
+      versionless_types: []
   pico.flow.module.component.gt:
     '001':
       enums:
@@ -1553,6 +1573,14 @@ types:
       - pascal.case
       - spaceheat.name
       - uuid4.str
+      types: []
+      versionless_types: []
+  pico.heartbeat:
+    '001':
+      enums:
+      - pico.reset.cause:000
+      formats:
+      - non.negative.int
       types: []
       versionless_types: []
   pico.tank.module.component.gt:

@@ -37,6 +37,7 @@ staging:
     - ads.channel.config
     - ads111x.based.component.gt
     - ads111x.based.device.type.gt
+    - async.btu.params
     - capture.tuning
     - change.valve.state
     - change.zone.call.source
@@ -96,6 +97,7 @@ staging:
     - new.command.tree
     - pico.btu.meter.component.gt
     - pico.flow.module.component.gt
+    - pico.heartbeat
     - pico.tank.module.component.gt
     - scada.board.component.gt
     - scada.control.capabilities
@@ -138,7 +140,7 @@ initial_targets:
     analog.dispatch:
       versions: ["000"]
     async.btu.params:
-      versions: ["100"]
+      versions: ["120"]
     baseurl.failure.alert:
       versions: ["100"]
     bid:
@@ -346,8 +348,10 @@ initial_targets:
     new.command.tree:
       versions: ["004"]
     pico.btu.meter.component.gt:
-      versions: ["000"]
+      versions: ["001"]
     pico.flow.module.component.gt:
+      versions: ["001"]
+    pico.heartbeat:
       versions: ["001"]
     pico.tank.module.component.gt:
       versions: ["012"]

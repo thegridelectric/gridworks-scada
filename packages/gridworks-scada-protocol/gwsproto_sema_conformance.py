@@ -78,6 +78,7 @@ DEFAULT_SEMA = PACKAGE_ROOT.parents[2] / "sema"
 # does not mirror are reported as format-no-word.
 FORMAT_MAP: dict[str, object] = {
     "decimal.digit": pf.DecimalDigit,
+    "firmware.commit": pf.FirmwareCommit,
     "git.commit": pf.GitCommit,
     "handle.name": pf.HandleName,
     "hex.char": pf.HexChar,
@@ -86,6 +87,7 @@ FORMAT_MAP: dict[str, object] = {
     "iana.timezone.str": pf.IanaTimezoneStr,
     "iso.date": pf.IsoDate,
     "left.right.dot": pf.LeftRightDotStr,
+    "mac.address": pf.MacAddress,
     "market.slot.name": pf.MarketSlotName,
     "month.day": pf.MonthDay,
     "month.number": pf.MonthNumber,
