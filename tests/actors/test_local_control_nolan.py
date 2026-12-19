@@ -4,7 +4,7 @@ and NolanBufferOnlyTou, the heating machine."""
 
 import json
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -316,6 +316,24 @@ def test_heating_band_latch(heat: NolanBufferOnlyTou) -> None:
     buffer_at(heat, 100, 129)
     heat.update_band()
     assert not heat.buffer_full
+
+
+def test_heating_band_logged_every_period(heat: NolanBufferOnlyTou) -> None:
+    """The check logs the buffer against its band once per BAND_LOG_S."""
+    lines: list[str] = []
+    heat.log = lines.append  # type: ignore[method-assign]
+    heat.on_actuators_ready()
+    buffer_at(heat, 100, 110)
+    heat.check(OFFPEAK)
+    heat.check(OFFPEAK + timedelta(minutes=1))
+    band = [ln for ln in lines if ln.startswith("band:")]
+    assert len(band) == 1
+    assert "depth1 100.0 F, depth3 110.0 F" in band[0]
+    assert "charge below 90, full at 130" in band[0]
+    assert "buffer_full=False" in band[0]
+    assert "offpeak=True" in band[0]
+    heat.check(OFFPEAK + timedelta(seconds=NolanBufferOnlyTou.BAND_LOG_S))
+    assert len([ln for ln in lines if ln.startswith("band:")]) == 2
 
 
 def test_heating_call_follows_tariff_and_band(heat: NolanBufferOnlyTou) -> None:
