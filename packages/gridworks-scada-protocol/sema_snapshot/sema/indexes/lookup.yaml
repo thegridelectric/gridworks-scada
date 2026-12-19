@@ -756,10 +756,10 @@ types:
     versions:
       '000': definitions/types/ta.deed/000.yaml
   tank.module.params:
-    latest_version: '200'
+    latest_version: '210'
     versioning_strategy: literal
     versions:
-      '200': definitions/types/tank.module.params/200.yaml
+      '210': definitions/types/tank.module.params/210.yaml
   ticklist.hall:
     latest_version: '101'
     versioning_strategy: literal

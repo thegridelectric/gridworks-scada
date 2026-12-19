@@ -66,6 +66,8 @@ def test_sim_tank_module_answers_a_params_post_with_the_translated_delta(tmp_pat
         AsyncCaptureDeltaMicroVolts=500,  # the firmware default a fresh pico boots on
         PicoBoardVariant=PicoBoardVariant.PicoRaspberryWifi2040,
         MicropythonVersion="1.24.1",
+        FirmwareCommit="9f4c1d2e7a8b0c3d5e6f70819a2b3c4d5e6f7081",
+        MacAddress="28:cd:c1:0f:1a:2b",
     )
     response = asyncio.run(actor._handle_params_post(Post(posted.model_dump(mode="json"))))
     answered = TankModuleParams.model_validate_json(response.text)
@@ -96,6 +98,8 @@ def test_a_post_that_differs_from_the_answer_sends_an_info_glitch() -> None:
                     PicoAB="a",
                     PicoBoardVariant=PicoBoardVariant.PicoRaspberryWifi2040,
                     MicropythonVersion="1.24.1",
+                    FirmwareCommit="9f4c1d2e7a8b0c3d5e6f70819a2b3c4d5e6f7081",
+                    MacAddress="28:cd:c1:0f:1a:2b",
                     **{**answered, **changes},
                 ),
             )

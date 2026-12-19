@@ -1108,13 +1108,13 @@ types:
         summary: "Initial Sema version"
 
   tank.module.params:
-    latest_version: "200"
+    latest_version: "210"
     versioning_strategy: "literal"
     versions:
-      "200":
+      "210":
         summary: >
-          - PicoBoardVariant: add
-          - MicropythonVersion: add
+          - FirmwareCommit: add
+          - MacAddress: add
 
   ticklist.hall:
     latest_version: "101"

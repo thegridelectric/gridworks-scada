@@ -132,6 +132,8 @@ def tank_params(board: PicoBoardVariant) -> TankModuleParams:
         AsyncCaptureDeltaMicroVolts=2000,
         PicoBoardVariant=board,
         MicropythonVersion="1.24.1",
+        FirmwareCommit="9f4c1d2e7a8b0c3d5e6f70819a2b3c4d5e6f7081",
+        MacAddress="28:cd:c1:0f:1a:2b",
     )
 
 

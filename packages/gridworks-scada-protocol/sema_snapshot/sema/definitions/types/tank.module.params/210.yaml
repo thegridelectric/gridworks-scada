@@ -1,5 +1,5 @@
 $schema: "https://json-schema.org/draft/2020-12/schema"
-$id: "https://schemas.electricity.works/types/tank.module.params/200"
+$id: "https://schemas.electricity.works/types/tank.module.params/210"
 
 title: "tank.module.params"
 type: object
@@ -67,11 +67,24 @@ properties:
       The MicroPython release the firmware is running on, read live from
       the interpreter at each post.
 
+  FirmwareCommit:
+    $ref: "https://schemas.electricity.works/formats/firmware.commit"
+    description: >
+      The gridworks-pico commit the firmware was generated from, stamped
+      into the code by the provisioner generator.
+
+  MacAddress:
+    $ref: "https://schemas.electricity.works/formats/mac.address"
+    description: >
+      The MAC address of the pico's link as the NIC reports it: burned
+      into the radio on a wifi board, derived from the chip id by the
+      driver on a Wiznet board.
+
   TypeName:
     const: "tank.module.params"
 
   Version:
-    const: "200"
+    const: "210"
 
 required:
   - HwUid
@@ -82,6 +95,8 @@ required:
   - AsyncCaptureDeltaMicroVolts
   - PicoBoardVariant
   - MicropythonVersion
+  - FirmwareCommit
+  - MacAddress
   - TypeName
   - Version
 
@@ -98,8 +113,10 @@ examples:
       "AsyncCaptureDeltaMicroVolts": 2000,
       "PicoBoardVariant": "PicoRaspberryWifi2040",
       "MicropythonVersion": "1.24.1",
+      "FirmwareCommit": "9f4c1d2e7a8b0c3d5e6f70819a2b3c4d5e6f7081",
+      "MacAddress": "28:cd:c1:0f:1a:2b",
       "TypeName": "tank.module.params",
-      "Version": "200"
+      "Version": "210"
     }
 
 x-gridworks:
