@@ -1919,10 +1919,12 @@ types:
       types: []
       versionless_types: []
   tank.module.params:
-    '200':
+    '210':
       enums:
       - pico.board.variant:000
       formats:
+      - firmware.commit
+      - mac.address
       - positive.int
       - spaceheat.name
       types: []

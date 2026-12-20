@@ -410,7 +410,7 @@ initial_targets:
     ta.deed:
       versions: ["000"]
     tank.module.params:
-      versions: ["200"]
+      versions: ["210"]
     ticklist.hall:
       versions: ["101"]
     ticklist.hall.report:

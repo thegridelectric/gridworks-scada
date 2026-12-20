@@ -102,7 +102,7 @@ def test_tank_module_warns_once_a_day_on_a_params_version_it_does_not_take(
     assert glitch.Summary == "params-version"
     assert "pico_1a2b3c" in glitch.Details
     assert "tank.module.params 110" in glitch.Details
-    assert "200" in glitch.Details
+    assert "210" in glitch.Details
 
     a_day_on = time.time() + REFUSED_POST_REPORT_S
     monkeypatch.setattr(time, "time", lambda: a_day_on)

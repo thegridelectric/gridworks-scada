@@ -9,7 +9,7 @@ import pytest
 
 from actors.api_tank_module import ApiTankModule
 from tests.actors.test_sim_pico import impl
-from actors.pico_liveness import PicoLiveness
+from actors.pico_liveness import HeartbeatWatch, PicoLiveness
 from gwsproto.named_types import ChannelFlatlined, PicoMissing
 from scada_app import ScadaApp
 
@@ -89,3 +89,36 @@ def test_tank_module_reports_through_the_shared_rule(app: ScadaApp) -> None:
         assert missing[0].PicoHwUid == a.pico_uid
         flatlined = [p.Channel.Name for _, p in sent if isinstance(p, ChannelFlatlined)]
         assert flatlined == a.flatlined_channel_names()
+
+
+# --- the heartbeat watch: two log notes per silence, nothing actuated ---
+
+
+def test_an_unheard_pico_is_not_watched() -> None:
+    watch = HeartbeatWatch()
+    assert watch.check(now=10_000.0) is None
+
+
+def test_the_missing_note_comes_once_after_two_and_a_half_periods() -> None:
+    watch = HeartbeatWatch(period_s=10)
+    assert watch.heard(1000.0, uptime_s=50, reset_cause="PowerOn") is None
+    assert watch.check(1025.0) is None
+    note = watch.check(1026.0)
+    assert note is not None and note.startswith("heartbeat missing for 26 s")
+    assert watch.check(1090.0) is None
+
+
+def test_the_back_note_names_the_gap_and_the_picos_state() -> None:
+    watch = HeartbeatWatch(period_s=10)
+    watch.heard(1000.0, uptime_s=50, reset_cause="PowerOn")
+    assert watch.check(1030.0) is not None
+    note = watch.heard(1048.0, uptime_s=24, reset_cause="SelfReset")
+    assert note == "heartbeat back after 48 s of silence: UptimeS 24, ResetCause SelfReset"
+    assert watch.check(1050.0) is None
+
+
+def test_a_heartbeat_inside_the_bound_makes_no_note() -> None:
+    watch = HeartbeatWatch(period_s=10)
+    watch.heard(1000.0, uptime_s=50, reset_cause="PowerOn")
+    assert watch.heard(1017.0, uptime_s=67, reset_cause="PowerOn") is None
+    assert watch.check(1020.0) is None

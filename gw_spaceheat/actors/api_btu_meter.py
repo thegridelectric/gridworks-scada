@@ -7,7 +7,7 @@ from typing import Optional, Sequence
 from actors.glitch_limit import REPEAT_GLITCH_S, GlitchLimit
 from actors.pico_actor_base import PicoActorBase
 from actors.pico_identity import PicoIdentity
-from actors.pico_liveness import PicoLiveness
+from actors.pico_liveness import HeartbeatWatch, PicoLiveness
 from actors.pico_post_refusal import RefusedPosts, refused_post, unknown_pico, unreadable_post
 from aiohttp.web_request import Request
 from aiohttp.web_response import Response
@@ -116,6 +116,7 @@ class ApiBtuMeter(PicoActorBase):
             self.channels[0].Name
         ].CapturePeriodS
         self.liveness = PicoLiveness(expected_post_s=self.capture_period_s)
+        self.heartbeat_watch = HeartbeatWatch()
         # The channels this actor reads, reports and alerts on: the
         # component's, less the disabled ones.
         self.enabled_channel_names: set[str] = set(
@@ -423,7 +424,13 @@ class ApiBtuMeter(PicoActorBase):
                 self.check_pico_identity(message.Payload)
             case PicoHeartbeat():
                 if message.Payload.HwUid == self.pico_uid:
-                    self.liveness.heard(time.time())
+                    now = time.time()
+                    self.liveness.heard(now)
+                    note = self.heartbeat_watch.heard(
+                        now, message.Payload.UptimeS, message.Payload.ResetCause.value
+                    )
+                    if note:
+                        self.log(note)
         return Ok(True)
 
     def start(self) -> None:
@@ -473,6 +480,9 @@ class ApiBtuMeter(PicoActorBase):
         if self.disabled:
             return
         now = time.time()
+        note = self.heartbeat_watch.check(now)
+        if note:
+            self.log(note)
         if self.liveness.report_due(now):
             self.report_missing()
         if self.liveness.missing(now):

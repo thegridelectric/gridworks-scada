@@ -4168,19 +4168,21 @@ types:
             - "uuid4.str"
 
   tank.module.params:
-    latest_version: "200"
+    latest_version: "210"
     owner: gridworks-energy
     versioning_strategy: "literal"
     description: "The params handshake between a tank-module pico and its scada: the pico posts its parameters at boot and the scada answers with the values to run with."
 
     versions:
-      "200":
-        schema_url: "https://schemas.electricity.works/types/tank.module.params/200"
-        created: "2026-09-08T00:30:00Z"
+      "210":
+        schema_url: "https://schemas.electricity.works/types/tank.module.params/210"
+        created: "2026-09-21T19:50:00Z"
         status: "published"
-        summary: "- PicoBoardVariant: add - MicropythonVersion: add"
+        summary: "- FirmwareCommit: add - MacAddress: add"
         direct_dependencies:
           structural:
+            - "firmware.commit"
+            - "mac.address"
             - "pico.board.variant:000"
             - "positive.int"
             - "spaceheat.name"

@@ -1,6 +1,6 @@
 metadata:
   generated_from: indexes/public_registry.yaml
-  generated_at: '2026-12-17T11:46:40Z'
+  generated_at: '2026-12-19T22:02:18Z'
   note: Transitive closure of initial_targets
 initial_targets:
 - ads.channel.config:000
@@ -142,7 +142,7 @@ initial_targets:
 - spaceheat.telemetry.quantity.projection:001
 - synced.readings:000
 - ta.deed:000
-- tank.module.params:200
+- tank.module.params:210
 - ticklist.hall:101
 - ticklist.hall.report:000
 - ticklist.reed:101
@@ -1016,8 +1016,8 @@ worklist:
       '000':
         path: definitions/types/ta.deed/000.yaml
     tank.module.params:
-      '200':
-        path: definitions/types/tank.module.params/200.yaml
+      '210':
+        path: definitions/types/tank.module.params/210.yaml
     ticklist.hall:
       '101':
         path: definitions/types/ticklist.hall/101.yaml

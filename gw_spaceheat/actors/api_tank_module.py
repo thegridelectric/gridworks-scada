@@ -13,10 +13,10 @@ from gwproactor.message import PatInternalWatchdogMessage
 from gwproto import Message
 from gwsproto.data_classes.components import PicoTankModuleComponent, SimPicoTankModuleComponent
 from gwsproto.enums import TempCalcMethod
-from gwsproto.named_types import Glitch, SyncedReadings, TankModuleParams
+from gwsproto.named_types import Glitch, PicoHeartbeat, SyncedReadings, TankModuleParams
 from result import Ok, Result
 from actors.pico_identity import PicoIdentity
-from actors.pico_liveness import PicoLiveness
+from actors.pico_liveness import HeartbeatWatch, PicoLiveness
 from actors.pico_post_refusal import RefusedPosts, refused_post, unknown_pico, unreadable_post
 from actors.sh_node_actor import ShNodeActor
 from gwsproto.names.core.node_names import ScadaWeb
@@ -104,6 +104,12 @@ class ApiTankModule(ShNodeActor):
             path="/" + self.params_path,
             handler=self._handle_params_post,
         )
+        self._services.add_web_route(
+            server_name=ScadaWeb.DEFAULT_SERVER_NAME,
+            method="POST",
+            path="/" + self.pico_heartbeat_path,
+            handler=self._handle_pico_heartbeat_post,
+        )
 
         self.pico_uid = self._component.gt.PicoHwUid
         # When each depth node's open thermistor was last reported
@@ -121,6 +127,8 @@ class ApiTankModule(ShNodeActor):
                 f"{self.name}-depth1-device"
             ].CapturePeriodS
         )
+
+        self.heartbeat_watch = HeartbeatWatch()
 
         self.depth_about_nodes: dict[int, str] = {
             1: f"{self.name}-depth1",
@@ -196,6 +204,10 @@ class ApiTankModule(ShNodeActor):
     def params_path(self) -> str:
         return f"{self.name}/tank-module-params"
 
+    @cached_property
+    def pico_heartbeat_path(self) -> str:
+        return f"{self.name}/pico-heartbeat"
+
     async def _get_text(self, request: Request) -> Optional[str]:
         try:
             return await request.text()
@@ -244,6 +256,8 @@ class ApiTankModule(ShNodeActor):
                 CaptureOffsetS=offset,
                 PicoBoardVariant=params.PicoBoardVariant,
                 MicropythonVersion=params.MicropythonVersion,
+                FirmwareCommit=params.FirmwareCommit,
+                MacAddress=params.MacAddress,
             )
             if self.need_to_update_layout(params):
                 self.pico_uid = params.HwUid
@@ -256,6 +270,22 @@ class ApiTankModule(ShNodeActor):
                 unknown_pico(self.name, params.HwUid, self._component.gt.PicoHwUid)
             )
             return Response()
+
+    async def _handle_pico_heartbeat_post(self, request: Request) -> Response:
+        """Always 200: the pico counts any other answer as a failed link.
+        A heartbeat that does not decode is reported and not heard."""
+        text = await self._get_text(request)
+        if text is None:
+            return Response()
+        try:
+            beat = PicoHeartbeat(**json.loads(text))
+        except Exception as e:
+            self.refused_posts.report(refused_post(self.name, text, e, PicoHeartbeat))
+            return Response()
+        self.services.send_threadsafe(
+            Message(Src=self.name, Dst=self.name, Payload=beat)
+        )
+        return Response()
 
     def check_pico_identity(self, params: TankModuleParams) -> None:
         """Warns once per difference between the post's board and MicroPython
@@ -413,6 +443,15 @@ class ApiTankModule(ShNodeActor):
             case TankModuleParams():
                 self.check_pico_identity(message.Payload)
                 self.check_pico_params(message.Payload)
+            case PicoHeartbeat():
+                if message.Payload.HwUid == self.pico_uid:
+                    now = time.time()
+                    self.liveness.heard(now)
+                    note = self.heartbeat_watch.heard(
+                        now, message.Payload.UptimeS, message.Payload.ResetCause.value
+                    )
+                    if note:
+                        self.log(note)
             case Glitch():
                 self._send_to(self.ltn, message.Payload)
         return Ok(True)
@@ -463,6 +502,9 @@ class ApiTankModule(ShNodeActor):
         if self.disabled:
             return
         now = time.time()
+        note = self.heartbeat_watch.check(now)
+        if note:
+            self.log(note)
         if self.liveness.report_due(now):
             self.report_missing()
         if self.liveness.missing(now):

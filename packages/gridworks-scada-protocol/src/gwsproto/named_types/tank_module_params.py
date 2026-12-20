@@ -4,14 +4,12 @@ from pydantic import PositiveInt, model_validator
 from typing_extensions import Self
 
 from gwsproto.enums import PicoBoardVariant
-from gwsproto.property_format import (
-    SpaceheatName,
-)
+from gwsproto.property_format import FirmwareCommit, MacAddress, SpaceheatName
 from gwsproto.type_helpers.gwsproto_sema_type import GwsprotoSemaType
 
 
 class TankModuleParams(GwsprotoSemaType):
-    """Sema: https://schemas.electricity.works/types/tank.module.params/200"""
+    """Sema: https://schemas.electricity.works/types/tank.module.params/210"""
 
     HwUid: str
     ActorNodeName: SpaceheatName
@@ -23,8 +21,10 @@ class TankModuleParams(GwsprotoSemaType):
     CaptureOffsetS: Optional[float] = None
     PicoBoardVariant: PicoBoardVariant
     MicropythonVersion: str
+    FirmwareCommit: FirmwareCommit
+    MacAddress: MacAddress
     TypeName: Literal["tank.module.params"] = "tank.module.params"
-    Version: Literal["200"] = "200"
+    Version: Literal["210"] = "210"
 
     @model_validator(mode="after")
     def check_axiom_1(self) -> Self:
