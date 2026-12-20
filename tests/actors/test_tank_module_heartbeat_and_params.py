@@ -102,3 +102,25 @@ def test_the_fleet_firmwares_params_are_refused(tmp_path: Path) -> None:
 
     assert response.status == 200 and not response.text
     assert [m for m in queued if not isinstance(m.Payload, TankModuleParams)]
+
+
+def test_a_missing_heartbeat_is_logged_once_and_its_return_once(tmp_path: Path) -> None:
+    actor = tank_actor(tmp_path)
+    notes: list[str] = []
+    actor.log = notes.append  # type: ignore[method-assign]
+    queued = capture_threadsafe(actor)
+
+    asyncio.run(actor._handle_pico_heartbeat_post(Post(heartbeat("pico_1a2b3c"))))
+    actor.process_message(queued.pop())
+    actor.check_liveness()
+    assert notes == []
+
+    actor.heartbeat_watch.last_heard -= 30
+    actor.check_liveness()
+    actor.check_liveness()
+    assert len(notes) == 1 and notes[0].startswith("heartbeat missing for 30 s")
+
+    asyncio.run(actor._handle_pico_heartbeat_post(Post(heartbeat("pico_1a2b3c"))))
+    actor.process_message(queued.pop())
+    assert len(notes) == 2
+    assert notes[1].startswith("heartbeat back after 30 s of silence: UptimeS 42, ResetCause SelfReset")

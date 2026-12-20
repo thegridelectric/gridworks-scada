@@ -51,3 +51,53 @@ class PicoLiveness:
             return False
         self.last_report = now
         return True
+
+
+PICO_HEARTBEAT_PERIOD_S = 10
+"""The period of the pico firmware's heartbeat post. The scada has no word
+for it yet: the pico component words carry no heartbeat period, so the
+firmware's constant is restated here until one does."""
+
+
+class HeartbeatWatch:
+    """Two log notes per silence in a pico's heartbeat: one when the heartbeat
+    has been missing for MISSING_MULTIPLE periods, one when the next heartbeat
+    arrives, with the length of the gap and what the pico says about itself.
+    Nothing is reported or actuated; the notes are the field record of how a
+    pico loses and regains its link. A pico that has never heartbeated (the
+    fleet firmware before the heartbeat) is not watched."""
+
+    MISSING_MULTIPLE = PicoLiveness.MISSING_MULTIPLE
+
+    def __init__(self, period_s: float = PICO_HEARTBEAT_PERIOD_S) -> None:
+        self.period_s = period_s
+        self.last_heard: Optional[float] = None
+        self.silent_since: Optional[float] = None
+
+    @property
+    def missing_seconds(self) -> float:
+        return self.period_s * self.MISSING_MULTIPLE
+
+    def heard(self, now: float, uptime_s: int, reset_cause: str) -> Optional[str]:
+        """Records the heartbeat; the note when it ends a silence."""
+        note = None
+        if self.silent_since is not None and self.last_heard is not None:
+            note = (
+                f"heartbeat back after {now - self.last_heard:.0f} s of silence: "
+                f"UptimeS {uptime_s}, ResetCause {reset_cause}"
+            )
+        self.last_heard = now
+        self.silent_since = None
+        return note
+
+    def check(self, now: float) -> Optional[str]:
+        """The note when the heartbeat first goes missing; None otherwise."""
+        if self.last_heard is None or self.silent_since is not None:
+            return None
+        if now - self.last_heard <= self.missing_seconds:
+            return None
+        self.silent_since = now
+        return (
+            f"heartbeat missing for {now - self.last_heard:.0f} s "
+            f"(last heard {time.strftime('%H:%M:%S', time.localtime(self.last_heard))})"
+        )

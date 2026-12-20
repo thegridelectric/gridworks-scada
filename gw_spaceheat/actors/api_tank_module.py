@@ -16,7 +16,7 @@ from gwsproto.enums import TempCalcMethod
 from gwsproto.named_types import Glitch, PicoHeartbeat, SyncedReadings, TankModuleParams
 from result import Ok, Result
 from actors.pico_identity import PicoIdentity
-from actors.pico_liveness import PicoLiveness
+from actors.pico_liveness import HeartbeatWatch, PicoLiveness
 from actors.pico_post_refusal import RefusedPosts, refused_post, unknown_pico, unreadable_post
 from actors.sh_node_actor import ShNodeActor
 from gwsproto.names.core.node_names import ScadaWeb
@@ -127,6 +127,8 @@ class ApiTankModule(ShNodeActor):
                 f"{self.name}-depth1-device"
             ].CapturePeriodS
         )
+
+        self.heartbeat_watch = HeartbeatWatch()
 
         self.depth_about_nodes: dict[int, str] = {
             1: f"{self.name}-depth1",
@@ -443,7 +445,13 @@ class ApiTankModule(ShNodeActor):
                 self.check_pico_params(message.Payload)
             case PicoHeartbeat():
                 if message.Payload.HwUid == self.pico_uid:
-                    self.liveness.heard(time.time())
+                    now = time.time()
+                    self.liveness.heard(now)
+                    note = self.heartbeat_watch.heard(
+                        now, message.Payload.UptimeS, message.Payload.ResetCause.value
+                    )
+                    if note:
+                        self.log(note)
             case Glitch():
                 self._send_to(self.ltn, message.Payload)
         return Ok(True)
@@ -494,6 +502,9 @@ class ApiTankModule(ShNodeActor):
         if self.disabled:
             return
         now = time.time()
+        note = self.heartbeat_watch.check(now)
+        if note:
+            self.log(note)
         if self.liveness.report_due(now):
             self.report_missing()
         if self.liveness.missing(now):
