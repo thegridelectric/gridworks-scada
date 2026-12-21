@@ -12,12 +12,15 @@ from gwsproto.enums import (
     RebootPicos,
 )
 from gwsproto.named_types import (
+    AsyncBtuParams,
     ChannelReadings,
     FsmAtomicReport,
     FsmEvent,
     FsmFullReport,
     MachineStates,
+    PicoHeartbeat,
     SyncedReadings,
+    TankModuleParams,
 )
 from result import Ok, Result
 from transitions import Machine
@@ -329,6 +332,19 @@ class PicoCycler(HydronicNode):
 
         self.is_alive(pico)
 
+    def process_pico_heard(self, actor: ShNode) -> None:
+        """A heartbeat or a params post from the actor's own pico: the pico
+        is up, however long its first reading takes. The actor forwards
+        these only from the pico the layout names, so the actor is the key."""
+        if actor not in self.pico_actors:
+            return
+        pico = self.pico_by_actor.get(actor)
+        if pico is None:
+            raise RuntimeError(
+                f"[{self.name}] Pico-backed actor {actor.name} not found in actor_by_pico"
+            )
+        self.is_alive(pico)
+
     def is_alive(self, pico: str) -> None:
         was_zombie = pico in self.zombies
         was = self.pico_state(pico)
@@ -404,6 +420,9 @@ class PicoCycler(HydronicNode):
                 case PicoMissing():
                     path_dbg |= 0x00000008
                     self.process_pico_missing(src_node, message.Payload)
+                case PicoHeartbeat() | TankModuleParams() | AsyncBtuParams():
+                    path_dbg |= 0x00000080
+                    self.process_pico_heard(src_node)
                 case SyncedReadings():
                     path_dbg |= 0x00000010
                     self.process_synced_readings(src_node, message.Payload)

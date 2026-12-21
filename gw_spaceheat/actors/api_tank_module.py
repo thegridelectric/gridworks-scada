@@ -443,6 +443,7 @@ class ApiTankModule(ShNodeActor):
             case TankModuleParams():
                 self.check_pico_identity(message.Payload)
                 self.check_pico_params(message.Payload)
+                self._send_to(self.pico_cycler, message.Payload)
             case PicoHeartbeat():
                 if message.Payload.HwUid == self.pico_uid:
                     now = time.time()
@@ -452,6 +453,7 @@ class ApiTankModule(ShNodeActor):
                     )
                     if note:
                         self.log(note)
+                    self._send_to(self.pico_cycler, message.Payload)
             case Glitch():
                 self._send_to(self.ltn, message.Payload)
         return Ok(True)

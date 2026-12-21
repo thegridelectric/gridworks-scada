@@ -10,7 +10,7 @@ from pathlib import Path
 
 from actors.api_btu_meter import ApiBtuMeter
 from gwsproto.enums import PicoResetCause
-from gwsproto.named_types import PicoHeartbeat
+from gwsproto.named_types import AsyncBtuParams, PicoHeartbeat
 from scada_app import ScadaApp
 from tests.actors.test_pico_identity import (
     CONFIG,
@@ -19,6 +19,7 @@ from tests.actors.test_pico_identity import (
     Post,
     boot,
     btu_params,
+    capture_sends,
     capture_threadsafe,
     with_real_pico,
 )
@@ -116,6 +117,7 @@ def answer(actor: ApiBtuMeter, body: dict) -> dict:
 def test_a_heartbeat_from_the_layouts_pico_is_heard(tmp_path: Path) -> None:
     actor = btu_actor(tmp_path)
     queued = capture_threadsafe(actor)
+    capture_sends(actor)
     actor.liveness.last_heard = 0.0
 
     response = asyncio.run(actor._handle_pico_heartbeat_post(Post(heartbeat("pico_1a2b3c"))))
@@ -225,6 +227,7 @@ def test_a_missing_heartbeat_is_logged_once_and_its_return_once(tmp_path: Path) 
     notes: list[str] = []
     actor.log = notes.append  # type: ignore[method-assign]
     queued = capture_threadsafe(actor)
+    capture_sends(actor)
 
     asyncio.run(actor._handle_pico_heartbeat_post(Post(heartbeat("pico_1a2b3c"))))
     actor.process_message(queued.pop())
@@ -240,3 +243,42 @@ def test_a_missing_heartbeat_is_logged_once_and_its_return_once(tmp_path: Path) 
     actor.process_message(queued.pop())
     assert len(notes) == 2
     assert notes[1].startswith("heartbeat back after 30 s of silence: UptimeS 42, ResetCause SelfReset")
+
+
+def test_a_heartbeat_from_the_layouts_pico_reaches_the_cycler(tmp_path: Path) -> None:
+    actor = btu_actor(tmp_path)
+    queued = capture_threadsafe(actor)
+    sent = capture_sends(actor)
+
+    asyncio.run(actor._handle_pico_heartbeat_post(Post(heartbeat("pico_1a2b3c"))))
+    for message in queued:
+        actor.process_message(message)
+
+    assert [p for p in sent if isinstance(p, PicoHeartbeat)] == [
+        PicoHeartbeat(**heartbeat("pico_1a2b3c"))
+    ]
+
+
+def test_a_heartbeat_from_another_pico_does_not_reach_the_cycler(tmp_path: Path) -> None:
+    actor = btu_actor(tmp_path)
+    queued = capture_threadsafe(actor)
+    sent = capture_sends(actor)
+
+    asyncio.run(actor._handle_pico_heartbeat_post(Post(heartbeat("pico_ffffff"))))
+    for message in queued:
+        actor.process_message(message)
+
+    assert [p for p in sent if isinstance(p, PicoHeartbeat)] == []
+
+
+def test_a_params_post_from_the_layouts_pico_reaches_the_cycler(tmp_path: Path) -> None:
+    actor = btu_actor(tmp_path)
+    queued = capture_threadsafe(actor)
+    sent = capture_sends(actor)
+    posted = btu_params(actor, LAYOUT_BOARD)
+
+    asyncio.run(actor._handle_async_btu_params_post(Post(posted.model_dump(mode="json"))))
+    for message in queued:
+        actor.process_message(message)
+
+    assert [p.HwUid for p in sent if isinstance(p, AsyncBtuParams)] == [posted.HwUid]

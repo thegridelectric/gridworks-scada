@@ -422,6 +422,7 @@ class ApiBtuMeter(PicoActorBase):
                 self._send_to(self.ltn, message.Payload)
             case AsyncBtuParams():
                 self.check_pico_identity(message.Payload)
+                self._send_to(self.pico_cycler, message.Payload)
             case PicoHeartbeat():
                 if message.Payload.HwUid == self.pico_uid:
                     now = time.time()
@@ -431,6 +432,7 @@ class ApiBtuMeter(PicoActorBase):
                     )
                     if note:
                         self.log(note)
+                    self._send_to(self.pico_cycler, message.Payload)
         return Ok(True)
 
     def start(self) -> None:
