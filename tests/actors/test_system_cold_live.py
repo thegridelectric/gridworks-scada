@@ -148,5 +148,7 @@ async def test_a_cold_house0_house_that_does_not_use_its_backup_runs_its_heat_pu
     assert commands == {
         (impl.layout.store_pump_relay.name, ChangeRelayState.OpenRelay.value),
         (impl.layout.store_charge_discharge_relay.name, ChangeStoreFlowRelay.DischargeStore.value),
+        (impl.layout.hp_failsafe_relay.name, ChangeHeatPumpControl.SwitchToScada.value),
+        (impl.layout.aquastat_control_relay.name, ChangeAquastatControl.SwitchToScada.value),
         (impl.layout.hp_boss.name, TurnHpOnOff.TurnOn.value),
     }

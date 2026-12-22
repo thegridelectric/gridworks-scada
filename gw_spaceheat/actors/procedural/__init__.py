@@ -16,4 +16,7 @@ Characteristics:
 Examples:
 - DistPumpDoctor
 - StorePumpDoctor
+
+Monitors (DistPumpMonitor, StorePumpMonitor, BoilerBackupMonitor) only give a
+verdict; the host acts on it.
 """

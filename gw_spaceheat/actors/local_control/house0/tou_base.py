@@ -10,6 +10,9 @@ from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.named_types import SyncedReadings
 from result import Ok, Result
 from transitions import Machine
+from gwsproto.names.hydronic_spaceheat.channel_names import (
+    HydronicSpaceheatChannelNames as HCN,
+)
 from gwsproto.names.hydronic_spaceheat.node_names import (
     HydronicSpaceheatNodeNames as HSNN,
 )
@@ -20,17 +23,22 @@ from gwsproto.enums import (
 )
 from gwsproto.named_types import (ActuatorsReady,
             GoDormant, HeatingForecast,
-            SingleMachineState, WakeUp)
+            SingleMachineState, SingleReading, WakeUp)
 from gwsproto.names.house0.node_names import House0NodeNames
 
+from actors.procedural.boiler_backup_monitor import BoilerBackupMonitor
 from actors.procedural.dist_pump_doctor import DistPumpDoctor
 from actors.procedural.dist_pump_monitor import DistPumpMonitor
 from actors.procedural.store_pump_doctor import StorePumpDoctor
 from actors.procedural.store_pump_monitor import StorePumpMonitor
 
 from actors.hydronic.house0 import House0Hydronic
-from actors.in_process_messages import HouseCold, HouseWarm
+from actors.in_process_messages import ChannelSubscribe, HouseCold, HouseWarm
 from scada_app_interface import ScadaAppInterface
+
+
+# Glitch summary
+BOILER_BACKUP_FAILED = "boiler-backup-failed"
 
 
 class LocalControlTouBase(House0Hydronic):
@@ -58,6 +66,7 @@ class LocalControlTouBase(House0Hydronic):
         {"trigger": "SystemCold", "source": ["Normal", "ScadaBlind"], "dest": "InBackup"},
         {"trigger": "SystemColdNoBackup", "source": ["Normal", "ScadaBlind"], "dest": "ColdOverride"},
         {"trigger": "CriticalZonesAtSetpointOffpeak", "source": "InBackup", "dest": "Normal"},
+        {"trigger": "BackupFailed", "source": "InBackup", "dest": "ColdOverride"},
         {"trigger": "CriticalZonesAtSetpointOffpeak", "source": "ColdOverride", "dest": "Normal"},
         {"trigger": "MissingData", "source": "Normal", "dest": "ScadaBlind"},
         {"trigger": "DataAvailable", "source": "ScadaBlind", "dest": "Normal"},
@@ -90,12 +99,15 @@ class LocalControlTouBase(House0Hydronic):
         self.dist_pump_monitor = DistPumpMonitor(host=self,doctor=self.dist_pump_doctor)
         self.store_pump_doctor = StorePumpDoctor(host=self)
         self.store_pump_monitor = StorePumpMonitor(host=self,doctor=self.store_pump_doctor)
+        self.boiler_backup_monitor = BoilerBackupMonitor(host=self)
         self.dist_pump_recovery_enabled = self._dist_pump_recovery_enabled()
         self.store_pump_recovery_enabled = self._store_pump_recovery_enabled()
         if not self.dist_pump_recovery_enabled:
             self.log("Dist pump recovery disabled: required relay/010V nodes are not present in layout")
         if not self.store_pump_recovery_enabled:
             self.log("Store pump recovery disabled: required relay/010V nodes are not present in layout")
+        if not self.boiler_backup_monitor.enabled:
+            self.log(f"Boiler backup monitor disabled: {HCN.oil_boiler_pwr} is not in the layout")
 
 
     @property
@@ -119,14 +131,12 @@ class LocalControlTouBase(House0Hydronic):
         return self.layout.local_control_cold_override_node
 
     def uses_backup_when_cold(self) -> bool:
-        return self.ops.UsesBackupWhenCold
+        """The ops word says so, and the backup has not failed lately"""
+        return self.ops.UsesBackupWhenCold and not self.backup_failed()
 
-    @property
-    def cold_state_node(self) -> ShNode:
-        """The node that commands when the house is cold"""
-        if self.uses_backup_when_cold():
-            return self.backup_node
-        return self.cold_override_node
+    def backup_failed(self) -> bool:
+        """The backup failed lately and is not to be used"""
+        return self.boiler_backup_monitor.backup_failed(time.monotonic())
 
     @property
     def scada_blind_node(self) -> ShNode:
@@ -164,6 +174,8 @@ class LocalControlTouBase(House0Hydronic):
             self.DataAvailable()
         elif cause == LocalControlTopEvent.CriticalZonesAtSetpointOffpeak:
             self.CriticalZonesAtSetpointOffpeak()
+        elif cause == LocalControlTopEvent.BackupFailed:
+            self.BackupFailed()
         else:
             raise Exception(f"Unknown top event {cause}")
         
@@ -229,6 +241,10 @@ class LocalControlTouBase(House0Hydronic):
             if self.store_pump_recovery_enabled and self.store_pump_monitor.needs_recovery():
                 await self.store_pump_doctor.run()
 
+            # Hand the house back to the heat pump if the boiler is not firing
+            if self.top_state == LocalControlTopState.InBackup:
+                self.check_boiler_backup(time.monotonic())
+
             # Update top state
             if self.top_state in self.COLD_STATES and not self.house_cold and not self.is_onpeak():
                 self.trigger_zones_at_setpoint_offpeak()
@@ -236,7 +252,7 @@ class LocalControlTouBase(House0Hydronic):
                 if self.heating_forecast and self.buffer_fresh():
                     self.log("Forecasts and temperatures are both available again!")
                     self.trigger_data_available()
-                elif self.is_onpeak() and self.ops.UsesBackupWhenCold:
+                elif self.is_onpeak() and self.uses_backup_when_cold():
                     if not self.scadablind_boiler:
                         self.aquastat_ctrl_switch_to_boiler(from_node=self.scada_blind_node)
                         self.scadablind_boiler = True
@@ -349,7 +365,8 @@ class LocalControlTouBase(House0Hydronic):
         """
         Called on the cold watch's HouseCold to change top state from
         Normal or ScadaBlind to InBackup or ColdOverride, by whether the
-        house uses its backup when cold; the cold states need no data.
+        house uses its backup when cold and that backup has not failed
+        lately; the cold states need no data.
         What it does:
           - changes command tree (the cold state's node is the boss)
           - updates the normal state to Dormant if needed
@@ -357,10 +374,12 @@ class LocalControlTouBase(House0Hydronic):
           - triggers SystemCold or SystemColdNoBackup
           - reports top state change
         """
-        self.set_command_tree(boss_node=self.cold_state_node)
+        uses_backup = self.uses_backup_when_cold()
+        self.set_command_tree(boss_node=self.backup_node if uses_backup else self.cold_override_node)
         if not self.top_state == LocalControlTopState.Dormant:
             self.normal_node_goes_dormant()
-        if self.uses_backup_when_cold():
+        if uses_backup:
+            self.boiler_backup_monitor.start_watch(time.monotonic())
             self.backup_actuator_actions()
             self.trigger_top_event(cause=LocalControlTopEvent.SystemCold)
         else:
@@ -376,6 +395,42 @@ class LocalControlTouBase(House0Hydronic):
         self.trigger_top_event(cause=LocalControlTopEvent.CriticalZonesAtSetpointOffpeak)
         self.set_command_tree(boss_node=self.normal_node)
         self.normal_node_wakes_up()
+
+    def check_boiler_backup(self, now_s: float) -> None:
+        """
+        Called on each pass in InBackup. The watch on the boiler starts over
+        while the house is warm, when the boiler may rest.
+        """
+        if not self.house_cold:
+            self.boiler_backup_monitor.start_watch(now_s)
+        elif self.boiler_backup_monitor.has_failed(now_s):
+            self.trigger_backup_failed()
+
+    def trigger_backup_failed(self) -> None:
+        """
+        Called to change top state from InBackup to ColdOverride because the
+        boiler is not firing: the heat pump heats the house, on-peak too.
+        Until the backup may be tried again, a cold house goes to
+        ColdOverride rather than InBackup.
+          - changes command tree (cold-override is the boss)
+          - turns the heat pump off, so that the turn-on that follows starts
+            it from HpOff: hp-boss may still believe it on from before backup
+          - takes the actuator actions of ColdOverride
+          - triggers BackupFailed and reports the top state change
+        """
+        if self.top_state != LocalControlTopState.InBackup:
+            raise Exception("Should only call trigger_backup_failed in transition from InBackup to ColdOverride!")
+        self.alert(
+            BOILER_BACKUP_FAILED,
+            f"The boiler {self.boiler_backup_monitor.failure} while the house was cold. "
+            "Check its oil, its burner and its power reading. The heat pump heats the house "
+            "(ColdOverride); the boiler is not used for "
+            f"{self.boiler_backup_monitor.OIL_BOILER_RETRY_AFTER_HOURS} hours or until a restart.",
+        )
+        self.set_command_tree(boss_node=self.cold_override_node)
+        self.turn_off_hp(from_node=self.cold_override_node)
+        self.cold_override_actuator_actions()
+        self.trigger_top_event(cause=LocalControlTopEvent.BackupFailed)
 
     def trigger_missing_data(self):
         if self.top_state != LocalControlTopState.Normal:
@@ -424,10 +479,14 @@ class LocalControlTouBase(House0Hydronic):
         Expects command tree set already with self.cold_override_node as boss
           - turns off store pump
           - iso valve open (valved to discharge)
+          - turns hp failsafe and aquastat ctrl to scada: coming from
+            InBackup or ScadaBlind, the heat pump is on its aquastat
           - turns on heat pump
         """
         self.turn_off_store_pump(command_node=self.cold_override_node)
         self.valved_to_discharge_store(from_node=self.cold_override_node)
+        self.hp_failsafe_switch_to_scada(from_node=self.cold_override_node)
+        self.aquastat_ctrl_switch_to_scada(from_node=self.cold_override_node)
         self.turn_on_hp(from_node=self.cold_override_node)
 
     def start(self) -> None:
@@ -440,6 +499,8 @@ class LocalControlTouBase(House0Hydronic):
                 UnixMs=int(time.time() * 1000),
             ),
         )
+        if self.boiler_backup_monitor.enabled:
+            self._send_to(self.primary_scada, ChannelSubscribe(ChannelName=HCN.oil_boiler_pwr))
         self.services.add_task(
             asyncio.create_task(self.main(), name="LocalControl keepalive")
         )
@@ -477,6 +538,9 @@ class LocalControlTouBase(House0Hydronic):
                     self.process_wake_up(from_node, message.Payload)
                 except Exception as e:
                     self.log(f"Trouble with process_wake_up: {e}")
+            case SingleReading():
+                if message.Payload.ChannelName == HCN.oil_boiler_pwr:
+                    self.boiler_backup_monitor.process_power(message.Payload.Value, time.monotonic())
             case SyncedReadings():
                 if self.is_initializing():
                     # The scada refreshed latest_temperatures_f from this

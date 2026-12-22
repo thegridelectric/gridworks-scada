@@ -70,7 +70,9 @@ def test_system_cold_leaves_normal_or_scada_blind_for_the_cold_state_its_event_n
 
 @pytest.mark.parametrize("machine", [LocalControlTouBase, NolanBufferOnlyTou], ids=lambda m: m.__name__)
 @pytest.mark.parametrize("state", sorted(COLD_STATES))
-def test_a_cold_state_leaves_warm_offpeak_or_dormant(machine: type, state: LocalControlTopState) -> None:
+def test_a_cold_state_leaves_warm_offpeak_or_dormant_and_a_house0_backup_for_cold_override_when_it_fails(
+    machine: type, state: LocalControlTopState
+) -> None:
     assert {
         (t["trigger"], t["dest"])
         for t in machine.top_transitions
@@ -78,7 +80,11 @@ def test_a_cold_state_leaves_warm_offpeak_or_dormant(machine: type, state: Local
     } == {
         (LocalControlTopEvent.CriticalZonesAtSetpointOffpeak, LocalControlTopState.Normal),
         (LocalControlTopEvent.TopGoDormant, LocalControlTopState.Dormant),
-    }
+    } | (
+        {(LocalControlTopEvent.BackupFailed, LocalControlTopState.ColdOverride)}
+        if machine is LocalControlTouBase and state == LocalControlTopState.InBackup
+        else set()
+    )
 
 
 def test_every_commanding_top_state_has_its_state_node() -> None:
@@ -102,4 +108,5 @@ def test_top_events() -> None:
         "MissingData",
         "DataAvailable",
         "CriticalZonesAtSetpointOffpeak",
+        "BackupFailed",
     }
