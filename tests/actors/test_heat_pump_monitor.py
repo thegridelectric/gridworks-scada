@@ -51,6 +51,7 @@ def make_monitor(channels: tuple[str, ...] = CHANNELS) -> HeatPumpMonitor:
         layout=SimpleNamespace(data_channels=dict.fromkeys(channels)),
         data=data,
         channel_is_live=lambda name: name in data.values,
+        log=lambda note: None,
     )
     return HeatPumpMonitor(host=host)
 

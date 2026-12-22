@@ -111,9 +111,13 @@ class LocalControlTouBase(House0Hydronic):
             self.log("Dist pump recovery disabled: required relay/010V nodes are not present in layout")
         if not self.store_pump_recovery_enabled:
             self.log("Store pump recovery disabled: required relay/010V nodes are not present in layout")
-        if not self.boiler_backup_monitor.enabled:
+        if self.boiler_backup_monitor.enabled:
+            self.log(f"Boiler backup monitor enabled: {self.boiler_backup_monitor.parameters()}")
+        else:
             self.log(f"Boiler backup monitor disabled: {HCN.oil_boiler_pwr} is not in the layout")
-        if not self.heat_pump_monitor.enabled:
+        if self.heat_pump_monitor.enabled:
+            self.log(f"Heat pump monitor enabled: {self.heat_pump_monitor.parameters()}")
+        else:
             self.log("Heat pump monitor disabled: the layout lacks hp-odu power or the hp failsafe relay channel")
 
 
@@ -423,7 +427,7 @@ class LocalControlTouBase(House0Hydronic):
         while the house is warm, when the boiler may rest.
         """
         if not self.house_cold:
-            self.boiler_backup_monitor.start_watch(now_s)
+            self.boiler_backup_monitor.rest(now_s)
         elif self.boiler_backup_monitor.has_failed(now_s):
             self.trigger_backup_failed()
 
@@ -469,7 +473,9 @@ class LocalControlTouBase(House0Hydronic):
         if failed:
             retry_hours = self.heat_pump_monitor.HEAT_PUMP_RETRY_AFTER_HOURS
             if was_down:
-                self.log(f"The heat pump {self.heat_pump_monitor.failure} again; next try in {retry_hours} hours")
+                self.heat_pump_monitor.log(
+                    f"the heat pump {self.heat_pump_monitor.failure} again; next try in {retry_hours} hours"
+                )
             else:
                 self.alert(
                     HEAT_PUMP_NOT_RUNNING,
@@ -482,6 +488,8 @@ class LocalControlTouBase(House0Hydronic):
                     self.primary_scada,
                     HeatPumpDown(Cause=f"the heat pump {self.heat_pump_monitor.failure}"),
                 )
+        elif was_down and not self.heat_pump_monitor.down:
+            self.heat_pump_monitor.log("local control runs on its usual schedule again; the scada takes dispatch again")
         no_heat_source = self.heat_pump_monitor.down and not self.uses_backup_when_cold()
         if no_heat_source and not self.no_heat_source_reported:
             if self.backup_failed():
@@ -493,6 +501,8 @@ class LocalControlTouBase(House0Hydronic):
                 f"The heat pump does not run and {backup}. Only the heat left in the "
                 "store and buffer heats the house.",
             )
+        elif self.no_heat_source_reported and not no_heat_source:
+            self.heat_pump_monitor.log("a source of heat works again (the heat pump runs or the backup may be used)")
         self.no_heat_source_reported = no_heat_source
 
     def trigger_missing_data(self):

@@ -31,8 +31,12 @@ class HeatPumpMonitor:
     available again at once.
 
     Gives a verdict and remembers it; does not actuate or change any state
-    machine. Every now_s is time.monotonic().
+    machine. Logs each change in what it sees, never the same thing twice in
+    a row, each line starting with LOG_PREFIX. Every now_s is
+    time.monotonic().
     """
+
+    LOG_PREFIX = "Heat pump monitor"
 
     # The heat pump is running above this power, outdoor and indoor units
     # together. Standby draw stays well under it; the fleet alerter's line
@@ -52,6 +56,18 @@ class HeatPumpMonitor:
         self.down = False
         self.failed_at_s: Optional[float] = None
         self.failure = ""
+        # The failed_at_s whose retry has been logged
+        self.logged_retry_for_s: Optional[float] = None
+
+    def log(self, note: str) -> None:
+        self.host.log(f"{self.LOG_PREFIX}: {note}")
+
+    def parameters(self) -> str:
+        return (
+            f"running above {self.HEAT_PUMP_ON_THRESHOLD_W} W (odu+idu), failed after "
+            f"{self.HEAT_PUMP_NOT_RUNNING_MINUTES} min called without running, "
+            f"retried every {self.HEAT_PUMP_RETRY_AFTER_HOURS} h"
+        )
 
     def is_called(self) -> bool:
         hp_boss = self.host.data.latest_machine_state.get(HSNN.hp_boss)
@@ -64,14 +80,21 @@ class HeatPumpMonitor:
     def power_is_live(self) -> bool:
         return self.host.channel_is_live(HCN.hp_odu_pwr)
 
-    def is_running(self) -> bool:
-        if not self.power_is_live():
-            return False
+    def power_w(self) -> int:
+        """Outdoor and indoor units together, live readings only"""
         power_w = 0
         for channel in (HCN.hp_odu_pwr, HCN.hp_idu_pwr):
             if self.host.channel_is_live(channel):
                 power_w += self.host.data.latest_value(channel) or 0
-        return power_w > self.HEAT_PUMP_ON_THRESHOLD_W
+        return power_w
+
+    def power_text(self) -> str:
+        if not self.power_is_live():
+            return f"{HCN.hp_odu_pwr} readings missing"
+        return f"{self.power_w()} W"
+
+    def is_running(self) -> bool:
+        return self.power_is_live() and self.power_w() > self.HEAT_PUMP_ON_THRESHOLD_W
 
     def has_failed(self, now_s: float) -> bool:
         """Called on each pass. True when the heat pump has just failed: on
@@ -79,15 +102,32 @@ class HeatPumpMonitor:
         if not self.enabled:
             return False
         if self.is_running():
+            if self.down:
+                self.log(f"heat pump running again ({self.power_text()}): it is available, the outage is over")
+            elif self.called_not_running_since_s is not None:
+                self.log(
+                    f"heat pump running ({self.power_text()}) "
+                    f"{(now_s - self.called_not_running_since_s) / 60:.1f} min after the call"
+                )
             self.down = False
             self.failed_at_s = None
             self.called_not_running_since_s = None
             return False
         if not self.is_called():
+            if self.called_not_running_since_s is not None:
+                self.log(
+                    f"call ended after {(now_s - self.called_not_running_since_s) / 60:.1f} min "
+                    f"without the heat pump running ({self.power_text()})"
+                )
             self.called_not_running_since_s = None
             return False
         if self.called_not_running_since_s is None:
             self.called_not_running_since_s = now_s
+            self.log(
+                f"heat pump called, not running yet ({self.power_text()}): it has "
+                f"{self.HEAT_PUMP_NOT_RUNNING_MINUTES} min to draw more than "
+                f"{self.HEAT_PUMP_ON_THRESHOLD_W} W"
+            )
         if now_s - self.called_not_running_since_s < self.HEAT_PUMP_NOT_RUNNING_MINUTES * 60:
             return False
         self.failure = (
@@ -103,7 +143,11 @@ class HeatPumpMonitor:
 
     def unavailable(self, now_s: float) -> bool:
         """The heat pump failed lately and is not to be called"""
-        return (
-            self.failed_at_s is not None
-            and now_s - self.failed_at_s < self.HEAT_PUMP_RETRY_AFTER_HOURS * 3600
-        )
+        if self.failed_at_s is None:
+            return False
+        if now_s - self.failed_at_s < self.HEAT_PUMP_RETRY_AFTER_HOURS * 3600:
+            return True
+        if self.logged_retry_for_s != self.failed_at_s:
+            self.logged_retry_for_s = self.failed_at_s
+            self.log(f"{self.HEAT_PUMP_RETRY_AFTER_HOURS} h since the heat pump failed: it may be called again")
+        return False

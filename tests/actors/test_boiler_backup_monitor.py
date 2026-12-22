@@ -38,6 +38,7 @@ def make_monitor(channels: tuple[str, ...] = (HCN.oil_boiler_pwr,)) -> BoilerBac
     host = SimpleNamespace(
         layout=SimpleNamespace(data_channels=dict.fromkeys(channels)),
         channel_is_live=lambda name: True,
+        log=lambda note: None,
     )
     return BoilerBackupMonitor(host=host)
 

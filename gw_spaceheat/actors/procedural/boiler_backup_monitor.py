@@ -31,8 +31,12 @@ class BoilerBackupMonitor:
     is held to the same deadlines.
 
     Gives a verdict and remembers it; does not actuate or change any state
-    machine. Every now_s is time.monotonic().
+    machine. Logs each change in what it sees, never the same thing twice in
+    a row, each line starting with LOG_PREFIX. Every now_s is
+    time.monotonic().
     """
+
+    LOG_PREFIX = "Boiler backup monitor"
 
     # The boiler is firing above this power. Its idle draw goes up to about
     # 30 W (beech); hours of steady firing average 130 W (elm) to 320 W (beech).
@@ -56,6 +60,25 @@ class BoilerBackupMonitor:
         self.last_proper_run_s: Optional[float] = None
         self.failed_at_s: Optional[float] = None
         self.failure = ""
+        # The house is warm and the boiler may rest: the watch starts over
+        # on each pass until the house is cold again
+        self.resting = False
+        # The firing_since_s of the latest proper run logged
+        self.logged_run_since_s: Optional[float] = None
+        # The failed_at_s whose retry has been logged
+        self.logged_retry_for_s: Optional[float] = None
+
+    def log(self, note: str) -> None:
+        self.host.log(f"{self.LOG_PREFIX}: {note}")
+
+    def parameters(self) -> str:
+        return (
+            f"firing above {self.OIL_BOILER_ON_THRESHOLD_W} W, a proper run is "
+            f"{self.OIL_BOILER_MIN_RUN_MINUTES} min unbroken, first within "
+            f"{self.OIL_BOILER_FIRST_RUN_DEADLINE_MINUTES} min, then at most "
+            f"{self.OIL_BOILER_MAX_MINUTES_BETWEEN_RUNS} min apart; a failed boiler is "
+            f"left alone {self.OIL_BOILER_RETRY_AFTER_HOURS} h"
+        )
 
     # ------------------------------------------------------------
     # Boiler power, as the scada forwards it
@@ -65,8 +88,15 @@ class BoilerBackupMonitor:
         if power_w > self.OIL_BOILER_ON_THRESHOLD_W:
             if self.firing_since_s is None:
                 self.firing_since_s = now_s
+                self.log(f"boiler firing ({power_w} W)")
+            self._note_proper_run(now_s)
             return
         self._note_proper_run(now_s)
+        if self.firing_since_s is not None:
+            self.log(
+                f"boiler stopped firing ({power_w} W) after "
+                f"{(now_s - self.firing_since_s) / 60:.1f} min"
+            )
         self.firing_since_s = None
 
     # ------------------------------------------------------------
@@ -78,15 +108,39 @@ class BoilerBackupMonitor:
         show that it works."""
         self.watch_started_s = now_s
         self.last_proper_run_s = None
+        self.resting = False
+        if self.enabled:
+            self.log(
+                f"watch starts: the boiler has {self.OIL_BOILER_FIRST_RUN_DEADLINE_MINUTES} min "
+                f"for a proper run of {self.OIL_BOILER_MIN_RUN_MINUTES} min"
+            )
+
+    def rest(self, now_s: float) -> None:
+        """The house is warm and the boiler may rest on its aquastat: the
+        watch starts over, and the boiler is judged again once the house is
+        cold. Called on each pass the house is warm; logs only the first."""
+        self.watch_started_s = now_s
+        self.last_proper_run_s = None
+        if self.enabled and not self.resting:
+            self.log("house warm: the boiler may rest; the watch starts over when the house is cold")
+        self.resting = True
 
     def has_failed(self, now_s: float) -> bool:
         """True if the backup has failed. Call while the house relies on the
         boiler and is cold."""
         if not self.enabled or self.watch_started_s is None:
             return False
+        if self.resting:
+            self.resting = False
+            self.log(
+                f"house cold again: the boiler has {self.OIL_BOILER_FIRST_RUN_DEADLINE_MINUTES} min "
+                f"for a proper run of {self.OIL_BOILER_MIN_RUN_MINUTES} min"
+            )
 
         power_is_live = self.host.channel_is_live(HCN.oil_boiler_pwr)
         if not power_is_live:
+            if self.firing_since_s is not None:
+                self.log(f"{HCN.oil_boiler_pwr} readings are missing: the boiler is not counted as firing")
             self.firing_since_s = None
         self._note_proper_run(now_s)
 
@@ -113,10 +167,14 @@ class BoilerBackupMonitor:
     def backup_failed(self, now_s: float) -> bool:
         """True for OIL_BOILER_RETRY_AFTER_HOURS after a failure. Kept in memory only:
         a restart also gives the boiler another try."""
-        return (
-            self.failed_at_s is not None
-            and now_s - self.failed_at_s < self.OIL_BOILER_RETRY_AFTER_HOURS * 3600
-        )
+        if self.failed_at_s is None:
+            return False
+        if now_s - self.failed_at_s < self.OIL_BOILER_RETRY_AFTER_HOURS * 3600:
+            return True
+        if self.logged_retry_for_s != self.failed_at_s:
+            self.logged_retry_for_s = self.failed_at_s
+            self.log(f"{self.OIL_BOILER_RETRY_AFTER_HOURS} h since the boiler failed: the backup may be used again")
+        return False
 
     # ------------------------------------------------------------
     # Helpers
@@ -128,3 +186,10 @@ class BoilerBackupMonitor:
             and now_s - self.firing_since_s >= self.OIL_BOILER_MIN_RUN_MINUTES * 60
         ):
             self.last_proper_run_s = now_s
+            if self.logged_run_since_s != self.firing_since_s:
+                self.logged_run_since_s = self.firing_since_s
+                self.log(
+                    f"proper run: the boiler has fired {self.OIL_BOILER_MIN_RUN_MINUTES} min "
+                    f"without interruption; it may now rest up to "
+                    f"{self.OIL_BOILER_MAX_MINUTES_BETWEEN_RUNS} min between runs"
+                )
