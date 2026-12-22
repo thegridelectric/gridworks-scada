@@ -29,16 +29,19 @@ from gwsproto.names.house0.node_names import House0NodeNames
 from actors.procedural.boiler_backup_monitor import BoilerBackupMonitor
 from actors.procedural.dist_pump_doctor import DistPumpDoctor
 from actors.procedural.dist_pump_monitor import DistPumpMonitor
+from actors.procedural.heat_pump_monitor import HeatPumpMonitor
 from actors.procedural.store_pump_doctor import StorePumpDoctor
 from actors.procedural.store_pump_monitor import StorePumpMonitor
 
 from actors.hydronic.house0 import House0Hydronic
-from actors.in_process_messages import ChannelSubscribe, HouseCold, HouseWarm
+from actors.in_process_messages import ChannelSubscribe, HeatPumpDown, HouseCold, HouseWarm
 from scada_app_interface import ScadaAppInterface
 
 
-# Glitch summary
+# Glitch summaries
 BOILER_BACKUP_FAILED = "boiler-backup-failed"
+HEAT_PUMP_NOT_RUNNING = "heat-pump-not-running"
+NO_WORKING_HEAT_SOURCE = "no-working-heat-source"
 
 
 class LocalControlTouBase(House0Hydronic):
@@ -100,6 +103,8 @@ class LocalControlTouBase(House0Hydronic):
         self.store_pump_doctor = StorePumpDoctor(host=self)
         self.store_pump_monitor = StorePumpMonitor(host=self,doctor=self.store_pump_doctor)
         self.boiler_backup_monitor = BoilerBackupMonitor(host=self)
+        self.heat_pump_monitor = HeatPumpMonitor(host=self)
+        self.no_heat_source_reported = False
         self.dist_pump_recovery_enabled = self._dist_pump_recovery_enabled()
         self.store_pump_recovery_enabled = self._store_pump_recovery_enabled()
         if not self.dist_pump_recovery_enabled:
@@ -108,6 +113,8 @@ class LocalControlTouBase(House0Hydronic):
             self.log("Store pump recovery disabled: required relay/010V nodes are not present in layout")
         if not self.boiler_backup_monitor.enabled:
             self.log(f"Boiler backup monitor disabled: {HCN.oil_boiler_pwr} is not in the layout")
+        if not self.heat_pump_monitor.enabled:
+            self.log("Heat pump monitor disabled: the layout lacks hp-odu power or the hp failsafe relay channel")
 
 
     @property
@@ -137,6 +144,17 @@ class LocalControlTouBase(House0Hydronic):
     def backup_failed(self) -> bool:
         """The backup failed lately and is not to be used"""
         return self.boiler_backup_monitor.backup_failed(time.monotonic())
+
+    def heat_pump_unavailable(self) -> bool:
+        """The heat pump failed lately and is not to be called"""
+        return self.heat_pump_monitor.unavailable(time.monotonic())
+
+    def is_onpeak(self) -> bool:
+        """In an on-peak window, or the heat pump is unavailable: local
+        control then runs as it does on-peak, the heat pump off and the
+        store discharging into the buffer, until the heat pump may be tried
+        again."""
+        return super().is_onpeak() or self.heat_pump_unavailable()
 
     @property
     def scada_blind_node(self) -> ShNode:
@@ -221,6 +239,9 @@ class LocalControlTouBase(House0Hydronic):
         await asyncio.sleep(5)
         while not self._stop_requested:
             self._send(PatInternalWatchdogMessage(src=self.name))
+
+            # Watched whoever holds the tree: a leaf ally calls the heat pump too
+            self.check_heat_pump(time.monotonic())
 
             self.log(f"Top state: {self.top_state}")
             self.log(f"LocalControl: {self.ops.FamilyParams.SeasonalStorageMode}  |  State: {self.normal_node_state()}")
@@ -431,6 +452,48 @@ class LocalControlTouBase(House0Hydronic):
         self.turn_off_hp(from_node=self.cold_override_node)
         self.cold_override_actuator_actions()
         self.trigger_top_event(cause=LocalControlTopEvent.BackupFailed)
+
+    def check_heat_pump(self, now_s: float) -> None:
+        """
+        Called on each pass, in every top state. A heat pump that fails is
+        not called until it may be tried again (see is_onpeak); the first
+        failure of an outage sends a critical glitch and tells the scada,
+        which ends a dispatch contract and refuses dispatch while the heat
+        pump is down; a retry that fails only logs. While the heat pump is
+        down and the backup is not used, no source of heat works: one
+        critical glitch says so, again only after either works.
+        """
+        was_down = self.heat_pump_monitor.down
+        failed = self.heat_pump_monitor.has_failed(now_s)
+        self.data.heat_pump_down = self.heat_pump_monitor.down
+        if failed:
+            retry_hours = self.heat_pump_monitor.HEAT_PUMP_RETRY_AFTER_HOURS
+            if was_down:
+                self.log(f"The heat pump {self.heat_pump_monitor.failure} again; next try in {retry_hours} hours")
+            else:
+                self.alert(
+                    HEAT_PUMP_NOT_RUNNING,
+                    f"The heat pump {self.heat_pump_monitor.failure}. Check its power, its "
+                    "error codes and its call wiring. The store heats the house, then the "
+                    f"backup once the store is empty; the heat pump is tried again every "
+                    f"{retry_hours} hours until it runs.",
+                )
+                self._send_to(
+                    self.primary_scada,
+                    HeatPumpDown(Cause=f"the heat pump {self.heat_pump_monitor.failure}"),
+                )
+        no_heat_source = self.heat_pump_monitor.down and not self.uses_backup_when_cold()
+        if no_heat_source and not self.no_heat_source_reported:
+            if self.backup_failed():
+                backup = "the boiler is not firing either"
+            else:
+                backup = "the house does not use its backup when cold (UsesBackupWhenCold is false)"
+            self.alert(
+                NO_WORKING_HEAT_SOURCE,
+                f"The heat pump does not run and {backup}. Only the heat left in the "
+                "store and buffer heats the house.",
+            )
+        self.no_heat_source_reported = no_heat_source
 
     def trigger_missing_data(self):
         if self.top_state != LocalControlTopState.Normal:

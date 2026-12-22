@@ -1,0 +1,289 @@
+"""The heat pump monitor's verdict on a called heat pump's power, and what a
+House0 local control does with it: one critical glitch for an outage, the
+heat pump left off (local control runs as on-peak, the store heating the
+house) until it may be tried again, and one critical glitch when no source
+of heat works."""
+
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from gwsproto.enums import DispatchRefusalReason, HpBossState, LogLevel
+from gwsproto.named_types import AllyGivesUp, Glitch, SingleMachineState
+from gwsproto.names.core.node_names import CoreNodeNames
+from gwsproto.names.house0.channel_names import House0ChannelNames as H0CN
+from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
+from gwsproto.names.hydronic_spaceheat.node_names import HydronicSpaceheatNodeNames as HSNN
+
+from actors.hydronic.shared import HydronicNode
+from actors.in_process_messages import HeatPumpDown
+from actors.local_control.house0.tou_base import (
+    HEAT_PUMP_NOT_RUNNING,
+    NO_WORKING_HEAT_SOURCE,
+    LocalControlTouBase,
+)
+from actors.local_control_loader import LocalControl
+from actors.procedural.heat_pump_monitor import HeatPumpMonitor
+from tests.actors.test_cold_handling import WILLOW, heating_ops, make_app
+
+MIN = 60.0
+NOT_RUNNING = HeatPumpMonitor.HEAT_PUMP_NOT_RUNNING_MINUTES * MIN
+RETRY = HeatPumpMonitor.HEAT_PUMP_RETRY_AFTER_HOURS * 3600.0
+ON_W = HeatPumpMonitor.HEAT_PUMP_ON_THRESHOLD_W + 500
+IDLE_W = 20
+
+CHANNELS = (HCN.hp_odu_pwr, HCN.hp_idu_pwr, H0CN.hp_failsafe_relay_state)
+
+
+class FakeData:
+    def __init__(self) -> None:
+        self.latest_machine_state: dict[str, SimpleNamespace] = {}
+        self.values: dict[str, int] = {}
+
+    def latest_value(self, channel_name: str, default: int | None = None) -> int | None:
+        return self.values.get(channel_name, default)
+
+
+def make_monitor(channels: tuple[str, ...] = CHANNELS) -> HeatPumpMonitor:
+    data = FakeData()
+    host = SimpleNamespace(
+        layout=SimpleNamespace(data_channels=dict.fromkeys(channels)),
+        data=data,
+        channel_is_live=lambda name: name in data.values,
+    )
+    return HeatPumpMonitor(host=host)
+
+
+def call(m: HeatPumpMonitor, hp_boss: HpBossState = HpBossState.HpOn, failsafe: int = 1) -> None:
+    m.host.data.latest_machine_state[HSNN.hp_boss] = SimpleNamespace(State=hp_boss)
+    m.host.data.values[H0CN.hp_failsafe_relay_state] = failsafe
+
+
+def power(m: HeatPumpMonitor, odu_w: int | None, idu_w: int | None = IDLE_W) -> None:
+    for channel, watts in ((HCN.hp_odu_pwr, odu_w), (HCN.hp_idu_pwr, idu_w)):
+        if watts is None:
+            m.host.data.values.pop(channel, None)
+        else:
+            m.host.data.values[channel] = watts
+
+
+@pytest.fixture
+def monitor() -> HeatPumpMonitor:
+    """A called heat pump drawing standby power."""
+    m = make_monitor()
+    call(m)
+    power(m, IDLE_W)
+    return m
+
+
+def test_a_called_heat_pump_that_never_runs_fails_once_and_rests_until_the_retry(
+    monitor: HeatPumpMonitor,
+) -> None:
+    assert not monitor.has_failed(0)
+    assert not monitor.has_failed(NOT_RUNNING - 1)
+    assert not monitor.down
+    assert monitor.has_failed(NOT_RUNNING)
+    assert monitor.down
+    assert monitor.unavailable(NOT_RUNNING)
+    assert monitor.unavailable(NOT_RUNNING + RETRY - 1)
+    assert not monitor.unavailable(NOT_RUNNING + RETRY)
+    # The clock starts over: the next failure needs a whole call
+    assert not monitor.has_failed(NOT_RUNNING + 1)
+
+
+def test_a_heat_pump_seen_running_starts_the_clock_over(monitor: HeatPumpMonitor) -> None:
+    assert not monitor.has_failed(0)
+    power(monitor, ON_W)
+    assert not monitor.has_failed(NOT_RUNNING - 1)
+    power(monitor, IDLE_W)
+    assert not monitor.has_failed(NOT_RUNNING)
+    assert not monitor.has_failed(2 * NOT_RUNNING - 1)
+    assert monitor.has_failed(2 * NOT_RUNNING)
+
+
+@pytest.mark.parametrize(
+    ("hp_boss", "failsafe"),
+    [
+        (HpBossState.HpOff, 1),
+        (HpBossState.PreparingToTurnOn, 1),
+        (HpBossState.HpOn, 0),  # on its aquastat: InBackup or ScadaBlind
+    ],
+)
+def test_a_heat_pump_not_called_never_fails(hp_boss: HpBossState, failsafe: int) -> None:
+    m = make_monitor()
+    call(m, hp_boss, failsafe)
+    power(m, IDLE_W)
+    assert not m.has_failed(0)
+    assert not m.has_failed(10 * NOT_RUNNING)
+
+
+def test_a_call_that_stops_starts_the_clock_over(monitor: HeatPumpMonitor) -> None:
+    assert not monitor.has_failed(0)
+    call(monitor, HpBossState.HpOff)
+    assert not monitor.has_failed(NOT_RUNNING / 2)
+    call(monitor)
+    assert not monitor.has_failed(NOT_RUNNING)
+    assert monitor.has_failed(NOT_RUNNING / 2 + NOT_RUNNING)
+
+
+def test_the_outdoor_and_indoor_draws_add_up(monitor: HeatPumpMonitor) -> None:
+    half = HeatPumpMonitor.HEAT_PUMP_ON_THRESHOLD_W // 2 + 1
+    power(monitor, half, half)
+    assert monitor.is_running()
+    power(monitor, half, None)
+    assert not monitor.is_running()
+
+
+def test_missing_outdoor_power_is_held_to_the_rule(monitor: HeatPumpMonitor) -> None:
+    power(monitor, None, ON_W)
+    assert not monitor.has_failed(0)
+    assert monitor.has_failed(NOT_RUNNING)
+    assert "readings are missing" in monitor.failure
+
+
+def test_a_failed_retry_fails_again_and_a_run_ends_the_outage(monitor: HeatPumpMonitor) -> None:
+    monitor.has_failed(0)
+    assert monitor.has_failed(NOT_RUNNING)
+    retry = NOT_RUNNING + RETRY
+    assert not monitor.has_failed(retry)
+    assert monitor.has_failed(retry + NOT_RUNNING)
+    assert monitor.down
+    assert monitor.unavailable(retry + NOT_RUNNING)
+
+    power(monitor, ON_W)
+    assert not monitor.has_failed(retry + NOT_RUNNING + 1)
+    assert not monitor.down
+    assert not monitor.unavailable(retry + NOT_RUNNING + 1)
+
+
+def test_no_verdict_at_a_layout_without_heat_pump_power() -> None:
+    m = make_monitor((H0CN.hp_failsafe_relay_state,))
+    assert not m.enabled
+    call(m)
+    assert not m.has_failed(0)
+    assert not m.has_failed(10 * NOT_RUNNING)
+
+
+# ---- the House0 local control ----
+
+
+@pytest.fixture
+def impl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalControlTouBase:
+    """Willow's local control off-peak, its sends captured, with the heat
+    pump called and drawing standby power."""
+    monkeypatch.setattr(HydronicNode, "is_onpeak", lambda self: False)
+    app = make_app(WILLOW, heating_ops(tmp_path, WILLOW))
+    lc = app.get_communicator_as_type(CoreNodeNames.local_control, LocalControl)
+    assert lc is not None
+    impl = lc._impl
+    assert isinstance(impl, LocalControlTouBase)
+    assert impl.heat_pump_monitor.enabled
+    impl.sent = []
+    impl._send_to = lambda dst, payload, src=None: impl.sent.append(payload)
+    now_ms = int(time.time() * 1000)
+    impl.data.latest_machine_state[HSNN.hp_boss] = SingleMachineState(
+        MachineHandle=impl.layout.hp_boss.handle,
+        StateEnum=HpBossState.enum_name(),
+        State=HpBossState.HpOn,
+        UnixMs=now_ms,
+    )
+    impl.data.record_latest(H0CN.hp_failsafe_relay_state, 1, now_ms)
+    hp_power(impl, IDLE_W)
+    return impl
+
+
+def hp_power(impl: LocalControlTouBase, watts: int) -> None:
+    now_ms = int(time.time() * 1000)
+    impl.data.record_latest(HCN.hp_odu_pwr, watts, now_ms)
+    impl.data.record_latest(HCN.hp_idu_pwr, IDLE_W, now_ms)
+
+
+def glitches(impl: LocalControlTouBase, summary: str) -> list[Glitch]:
+    return [p for p in impl.sent if isinstance(p, Glitch) and p.Summary == summary]
+
+
+def downs(impl: LocalControlTouBase) -> list[HeatPumpDown]:
+    return [p for p in impl.sent if isinstance(p, HeatPumpDown)]
+
+
+def test_a_dead_heat_pump_is_left_off_until_the_retry_with_one_glitch(
+    impl: LocalControlTouBase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: True)
+    assert not impl.is_onpeak()
+    # Called since half a retry ago, by the monotonic clock unavailability is judged on
+    t = time.monotonic() - RETRY / 2
+    impl.check_heat_pump(t)
+    impl.check_heat_pump(t + NOT_RUNNING - 1)
+    assert glitches(impl, HEAT_PUMP_NOT_RUNNING) == []
+    assert not impl.heat_pump_unavailable()
+
+    impl.check_heat_pump(t + NOT_RUNNING)
+    assert [g.Type for g in glitches(impl, HEAT_PUMP_NOT_RUNNING)] == [LogLevel.Critical]
+    # The scada is told, and refuses dispatch while the heat pump is down
+    assert len(downs(impl)) == 1
+    assert impl.data.heat_pump_down
+    # Local control runs as on-peak: the heat pump off, the store heating the house
+    assert impl.heat_pump_unavailable()
+    assert impl.is_onpeak()
+
+    # A retry that fails again only logs
+    retry = t + NOT_RUNNING + RETRY
+    impl.check_heat_pump(retry)
+    impl.check_heat_pump(retry + NOT_RUNNING)
+    assert len(glitches(impl, HEAT_PUMP_NOT_RUNNING)) == 1
+    assert len(downs(impl)) == 1
+
+    # Seen running, the heat pump is available at once; a later outage glitches again
+    hp_power(impl, ON_W)
+    impl.check_heat_pump(retry + NOT_RUNNING + 1)
+    assert not impl.heat_pump_unavailable()
+    assert not impl.is_onpeak()
+    assert not impl.data.heat_pump_down
+    hp_power(impl, IDLE_W)
+    later = retry + 2 * NOT_RUNNING
+    impl.check_heat_pump(later)
+    impl.check_heat_pump(later + NOT_RUNNING)
+    assert len(glitches(impl, HEAT_PUMP_NOT_RUNNING)) == 2
+    assert glitches(impl, NO_WORKING_HEAT_SOURCE) == []
+
+
+def test_a_dead_heat_pump_without_a_backup_says_no_heat_source_works_once(
+    impl: LocalControlTouBase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: False)
+    impl.check_heat_pump(0)
+    assert glitches(impl, NO_WORKING_HEAT_SOURCE) == []
+    impl.check_heat_pump(NOT_RUNNING)
+    impl.check_heat_pump(NOT_RUNNING + 1)
+    assert [g.Type for g in glitches(impl, NO_WORKING_HEAT_SOURCE)] == [LogLevel.Critical]
+
+    # The backup comes back, then fails again: a second glitch
+    monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: True)
+    impl.check_heat_pump(NOT_RUNNING + 2)
+    monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: False)
+    impl.check_heat_pump(NOT_RUNNING + 3)
+    assert len(glitches(impl, NO_WORKING_HEAT_SOURCE)) == 2
+
+
+# ---- the scada ----
+
+
+@pytest.mark.parametrize("holds_contract", [True, False])
+def test_the_scada_ends_a_held_contract_when_the_heat_pump_is_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, holds_contract: bool
+) -> None:
+    scada = make_app(WILLOW, heating_ops(tmp_path, WILLOW)).scada
+    given_up: list[AllyGivesUp] = []
+    monkeypatch.setattr(scada, "process_ally_gives_up", lambda src, payload: given_up.append(payload))
+    monkeypatch.setattr(scada, "report_operating_status", lambda: None)
+    if holds_contract:
+        scada.contract_handler.latest_scada_hb = object()
+    local_control = scada.layout.node(CoreNodeNames.local_control)
+    scada.process_heat_pump_down(local_control, HeatPumpDown(Cause="the heat pump never ran"))
+    if holds_contract:
+        assert [g.Reason for g in given_up] == [DispatchRefusalReason.ServiceContractBroken]
+        assert given_up[0].Cause == "the heat pump never ran"
+    else:
+        assert given_up == []

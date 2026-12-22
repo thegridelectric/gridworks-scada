@@ -187,6 +187,10 @@ class ScadaData:
         # publishes the usable-energy channel, which is on local control's
         # forecast. Not a channel: nothing outside this process reads it.
         self.unboosted_usable_energy_wh: int | None = None
+        # True from the heat pump failing to run when called until it is
+        # seen running. Local control's heat pump monitor writes it on each
+        # pass; the scada refuses dispatch while it holds.
+        self.heat_pump_down: bool = False
         self.recent_fsm_reports = {}
         self.flush_recent_readings()
 
