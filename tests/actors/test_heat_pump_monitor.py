@@ -5,6 +5,7 @@ house) until it may be tried again, one critical glitch when no source of
 heat works, and the outage kept across a restart."""
 
 import json
+import math
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -222,8 +223,9 @@ def test_a_dead_heat_pump_is_left_off_until_the_retry_with_one_glitch(
 ) -> None:
     monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: True)
     assert not impl.is_onpeak()
-    # Called since half a retry ago, by the monotonic clock unavailability is judged on
-    t = time.monotonic() - RETRY / 2
+    # Called since half a retry ago, by the monotonic clock unavailability is judged on.
+    # In whole seconds, so that adding a wait and subtracting it again is exact.
+    t = math.ceil(time.monotonic()) - RETRY / 2
     impl.check_heat_pump(t)
     impl.check_heat_pump(t + NOT_RUNNING - 1)
     assert glitches(impl, HEAT_PUMP_NOT_RUNNING) == []
@@ -394,8 +396,9 @@ def test_a_restart_keeps_the_outage_until_the_heat_pump_runs(
     assert restarted.data.heat_pump_down
     assert restarted.heat_pump_unavailable()
     assert restarted.is_onpeak()
-    # The retry is due when it was, and one that fails does not glitch again
-    retry = time.monotonic() + RETRY
+    # The retry is due when it was, and one that fails does not glitch again.
+    # In whole seconds, so that adding a wait and subtracting it again is exact.
+    retry = math.ceil(time.monotonic()) + RETRY
     assert not restarted.heat_pump_monitor.unavailable(retry)
     restarted.check_heat_pump(retry)
     restarted.check_heat_pump(retry + NOT_RUNNING)
