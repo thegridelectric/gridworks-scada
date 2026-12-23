@@ -45,7 +45,7 @@ class HeatPumpMonitor:
     # lowest speed.
     HEAT_PUMP_ON_THRESHOLD_W = 500
     HEAT_PUMP_NOT_RUNNING_MINUTES = 20
-    HEAT_PUMP_RETRY_AFTER_HOURS = 1
+    HEAT_PUMP_RETRY_AFTER_HOURS = 2
 
     def __init__(self, *, host: "ProceduralHost"):
         self.host = host
