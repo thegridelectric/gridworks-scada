@@ -50,6 +50,7 @@ def load_operational_params(settings: ScadaPathsSettings) -> OperationalParams:
 
 
 RECORDED_SETPOINTS_FILE = "recorded-setpoints.json"
+HEAT_PUMP_DOWN_FILE = "heat-pump-down.json"
 
 
 def write_text_atomically(path: Path, text: str) -> None:
@@ -91,6 +92,36 @@ def save_recorded_setpoints(
         Path(settings.paths.data_dir) / RECORDED_SETPOINTS_FILE,
         json.dumps(record.model_dump(by_alias=True, exclude_none=True, mode="json"), indent=2) + "\n",
     )
+
+
+class HeatPumpFailure(NamedTuple):
+    """The latest failure of a heat pump that is down."""
+
+    failed_unix_s: float
+    failure: str
+    """What the heat pump did not do, as the heat pump monitor words it."""
+
+
+def load_heat_pump_failure(settings: ScadaSettings) -> Optional[HeatPumpFailure]:
+    """The failure of a heat pump that was down when the scada last ran;
+    None when it was not, or when the file cannot be read."""
+    path = Path(settings.paths.data_dir) / HEAT_PUMP_DOWN_FILE
+    try:
+        saved = json.loads(path.read_text())
+        return HeatPumpFailure(float(saved["FailedUnixS"]), str(saved["Failure"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def save_heat_pump_failure(settings: ScadaSettings, failure: HeatPumpFailure) -> None:
+    write_text_atomically(
+        Path(settings.paths.data_dir) / HEAT_PUMP_DOWN_FILE,
+        json.dumps({"FailedUnixS": int(failure.failed_unix_s), "Failure": failure.failure}, indent=2) + "\n",
+    )
+
+
+def clear_heat_pump_failure(settings: ScadaSettings) -> None:
+    (Path(settings.paths.data_dir) / HEAT_PUMP_DOWN_FILE).unlink(missing_ok=True)
 
 
 class UnknownChannels(NamedTuple):
@@ -188,8 +219,8 @@ class ScadaData:
         # forecast. Not a channel: nothing outside this process reads it.
         self.unboosted_usable_energy_wh: int | None = None
         # True from the heat pump failing to run when called until it is
-        # seen running. Local control's heat pump monitor writes it on each
-        # pass; the scada refuses dispatch while it holds.
+        # seen running, across restarts. Local control's heat pump monitor
+        # writes it on each pass; the scada refuses dispatch while it holds.
         self.heat_pump_down: bool = False
         self.recent_fsm_reports = {}
         self.flush_recent_readings()

@@ -1,9 +1,10 @@
 """The heat pump monitor's verdict on a called heat pump's power, and what a
 House0 local control does with it: one critical glitch for an outage, the
 heat pump left off (local control runs as on-peak, the store heating the
-house) until it may be tried again, and one critical glitch when no source
-of heat works."""
+house) until it may be tried again, one critical glitch when no source of
+heat works, and the outage kept across a restart."""
 
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +26,7 @@ from actors.local_control.house0.tou_base import (
 )
 from actors.local_control_loader import LocalControl
 from actors.procedural.heat_pump_monitor import HeatPumpMonitor
+from actors.scada_data import HEAT_PUMP_DOWN_FILE
 from tests.actors.test_cold_handling import WILLOW, heating_ops, make_app
 
 MIN = 60.0
@@ -174,6 +176,10 @@ def impl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalControlTouBase
     """Willow's local control off-peak, its sends captured, with the heat
     pump called and drawing standby power."""
     monkeypatch.setattr(HydronicNode, "is_onpeak", lambda self: False)
+    return boot(tmp_path)
+
+
+def boot(tmp_path: Path) -> LocalControlTouBase:
     app = make_app(WILLOW, heating_ops(tmp_path, WILLOW))
     lc = app.get_communicator_as_type(CoreNodeNames.local_control, LocalControl)
     assert lc is not None
@@ -266,6 +272,76 @@ def test_a_dead_heat_pump_without_a_backup_says_no_heat_source_works_once(
     monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: False)
     impl.check_heat_pump(NOT_RUNNING + 3)
     assert len(glitches(impl, NO_WORKING_HEAT_SOURCE)) == 2
+
+
+# ---- across a restart ----
+
+
+def saved_file(impl: LocalControlTouBase) -> Path:
+    return Path(impl.settings.paths.data_dir) / HEAT_PUMP_DOWN_FILE
+
+
+def fail_heat_pump(impl: LocalControlTouBase) -> None:
+    """The heat pump fails now, by the monotonic clock"""
+    now_s = time.monotonic()
+    impl.check_heat_pump(now_s - NOT_RUNNING)
+    impl.check_heat_pump(now_s)
+    assert impl.heat_pump_monitor.down
+
+
+def test_a_restart_keeps_the_outage_until_the_heat_pump_runs(
+    impl: LocalControlTouBase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(LocalControlTouBase, "uses_backup_when_cold", lambda self: True)
+    assert not saved_file(impl).exists()
+    fail_heat_pump(impl)
+
+    restarted = boot(tmp_path)
+    assert restarted.data.heat_pump_down
+    assert restarted.heat_pump_unavailable()
+    assert restarted.is_onpeak()
+    # The retry is due when it was, and one that fails does not glitch again
+    retry = time.monotonic() + RETRY
+    assert not restarted.heat_pump_monitor.unavailable(retry)
+    restarted.check_heat_pump(retry)
+    restarted.check_heat_pump(retry + NOT_RUNNING)
+    assert restarted.heat_pump_monitor.unavailable(retry + NOT_RUNNING)
+    assert glitches(restarted, HEAT_PUMP_NOT_RUNNING) == []
+    assert downs(restarted) == []
+
+    hp_power(restarted, ON_W)
+    restarted.check_heat_pump(retry + NOT_RUNNING + 1)
+    assert not saved_file(restarted).exists()
+    assert not boot(tmp_path).data.heat_pump_down
+
+
+@pytest.mark.parametrize(
+    ("age_s", "unavailable"),
+    [
+        (RETRY - 5 * MIN, True),
+        (RETRY + 5 * MIN, False),  # the retry came due while the scada was off
+        (-RETRY, True),  # the clock was set back: as if it failed just now
+    ],
+)
+def test_the_wait_for_the_retry_goes_on_through_a_restart(
+    impl: LocalControlTouBase, tmp_path: Path, age_s: float, unavailable: bool
+) -> None:
+    saved_file(impl).write_text(
+        json.dumps({"FailedUnixS": int(time.time() - age_s), "Failure": "never ran"})
+    )
+    restarted = boot(tmp_path)
+    assert restarted.data.heat_pump_down
+    assert restarted.heat_pump_unavailable() is unavailable
+
+
+@pytest.mark.parametrize("text", ["", "{}", "[]", "not json"])
+def test_an_unreadable_file_is_no_outage(
+    impl: LocalControlTouBase, tmp_path: Path, text: str
+) -> None:
+    saved_file(impl).write_text(text)
+    restarted = boot(tmp_path)
+    assert not restarted.data.heat_pump_down
+    assert not restarted.heat_pump_unavailable()
 
 
 # ---- the scada ----

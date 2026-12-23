@@ -35,6 +35,12 @@ from actors.procedural.store_pump_monitor import StorePumpMonitor
 
 from actors.hydronic.house0 import House0Hydronic
 from actors.in_process_messages import ChannelSubscribe, HeatPumpDown, HouseCold, HouseWarm
+from actors.scada_data import (
+    HeatPumpFailure,
+    clear_heat_pump_failure,
+    load_heat_pump_failure,
+    save_heat_pump_failure,
+)
 from scada_app_interface import ScadaAppInterface
 
 
@@ -117,6 +123,7 @@ class LocalControlTouBase(House0Hydronic):
             self.log(f"Boiler backup monitor disabled: {HCN.oil_boiler_pwr} is not in the layout")
         if self.heat_pump_monitor.enabled:
             self.log(f"Heat pump monitor enabled: {self.heat_pump_monitor.parameters()}")
+            self.restore_heat_pump_outage()
         else:
             self.log("Heat pump monitor disabled: the layout lacks hp-odu power or the hp failsafe relay channel")
 
@@ -457,6 +464,35 @@ class LocalControlTouBase(House0Hydronic):
         self.cold_override_actuator_actions()
         self.trigger_top_event(cause=LocalControlTopEvent.BackupFailed)
 
+    def restore_heat_pump_outage(self) -> None:
+        """
+        Called at a boot. A heat pump that was down before the restart is
+        still down: it is not called until its retry is due, the scada
+        refuses dispatch, and its glitch is not sent again.
+        """
+        saved = load_heat_pump_failure(self.settings)
+        if saved is None:
+            return
+        age_s = max(0.0, time.time() - saved.failed_unix_s)
+        self.heat_pump_monitor.restore(time.monotonic() - age_s, saved.failure)
+        self.data.heat_pump_down = True
+        self.heat_pump_monitor.log(
+            f"down since before the restart: {age_s / 60:.0f} min ago the heat pump {saved.failure}"
+        )
+
+    def save_heat_pump_outage(self) -> None:
+        """Save the outage under way, or clear the saved one when there is
+        none. A disk error only logs: the control of the house goes on."""
+        try:
+            if self.heat_pump_monitor.down:
+                save_heat_pump_failure(
+                    self.settings, HeatPumpFailure(time.time(), self.heat_pump_monitor.failure)
+                )
+            else:
+                clear_heat_pump_failure(self.settings)
+        except OSError as e:
+            self.heat_pump_monitor.log(f"could not save the heat pump's state, a restart will not know it: {e}")
+
     def check_heat_pump(self, now_s: float) -> None:
         """
         Called on each pass, in every top state. A heat pump that fails is
@@ -465,11 +501,15 @@ class LocalControlTouBase(House0Hydronic):
         which ends a dispatch contract and refuses dispatch while the heat
         pump is down; a retry that fails only logs. While the heat pump is
         down and the backup is not used, no source of heat works: one
-        critical glitch says so, again only after either works.
+        critical glitch says so, again only after either works. Each failure
+        is saved, and cleared once the heat pump runs, so that a restart
+        does not end the outage.
         """
         was_down = self.heat_pump_monitor.down
         failed = self.heat_pump_monitor.has_failed(now_s)
         self.data.heat_pump_down = self.heat_pump_monitor.down
+        if failed or (was_down and not self.heat_pump_monitor.down):
+            self.save_heat_pump_outage()
         if failed:
             retry_hours = self.heat_pump_monitor.HEAT_PUMP_RETRY_AFTER_HOURS
             if was_down:

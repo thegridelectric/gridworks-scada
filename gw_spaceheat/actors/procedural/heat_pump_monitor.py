@@ -28,7 +28,8 @@ class HeatPumpMonitor:
     After a failure the heat pump is unavailable for
     HEAT_PUMP_RETRY_AFTER_HOURS, then may be called again. It stays down,
     across those retries, until it is seen running; seen running, it is
-    available again at once.
+    available again at once. The host saves an outage and restores it after a
+    restart (restore), so a restart neither ends it nor brings a retry forward.
 
     Gives a verdict and remembers it; does not actuate or change any state
     machine. Logs each change in what it sees, never the same thing twice in
@@ -140,6 +141,13 @@ class HeatPumpMonitor:
         self.down = True
         self.failed_at_s = now_s
         return True
+
+    def restore(self, failed_at_s: float, failure: str) -> None:
+        """Take up an outage from before a restart: the heat pump is down,
+        and the wait until the next retry runs from failed_at_s."""
+        self.down = True
+        self.failed_at_s = failed_at_s
+        self.failure = failure
 
     def unavailable(self, now_s: float) -> bool:
         """The heat pump failed lately and is not to be called"""
