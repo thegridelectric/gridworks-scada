@@ -1,5 +1,6 @@
 import asyncio
 from abc import abstractmethod
+from datetime import datetime, timedelta
 from typing import List, Optional, Sequence
 import time
 from gwproactor import MonitoredName
@@ -56,6 +57,7 @@ class LocalControlTouBase(House0Hydronic):
     should inherit from this base class."""
     MAIN_LOOP_SLEEP_SECONDS = 60
     BLIND_MINUTES = 5
+    HEAT_PUMP_RETRY_MARGIN_MINUTES = 5
 
 
     COLD_STATES = (LocalControlTopState.InBackup, LocalControlTopState.ColdOverride)
@@ -166,6 +168,43 @@ class LocalControlTouBase(House0Hydronic):
         store discharging into the buffer, until the heat pump may be tried
         again."""
         return super().is_onpeak() or self.heat_pump_unavailable()
+
+    def may_leave_cold_state(self) -> bool:
+        """Off-peak. In backup with the heat pump down, leaving is a retry
+        that turns the boiler off, so it also takes room for a whole one
+        before the next on-peak window: HEAT_PUMP_NOT_RUNNING_MINUTES, plus
+        HEAT_PUMP_RETRY_MARGIN_MINUTES for the call to start and for
+        is_onpeak being true shortly before the window."""
+        if self.is_onpeak():
+            return False
+        if self.top_state != LocalControlTopState.InBackup or not self.heat_pump_monitor.down:
+            return True
+        retry_minutes = (
+            self.heat_pump_monitor.HEAT_PUMP_NOT_RUNNING_MINUTES + self.HEAT_PUMP_RETRY_MARGIN_MINUTES
+        )
+        if self.in_onpeak_window(datetime.now(self.timezone) + timedelta(minutes=retry_minutes)):
+            self.heat_pump_monitor.log(
+                f"on-peak starts within {retry_minutes} min, too soon for a retry: staying in backup"
+            )
+            return False
+        return True
+
+    def needs_backup_for_dead_heat_pump(self) -> bool:
+        """In Normal, the heat pump is down and not to be called now, the
+        stores are empty and the backup may be used: nothing heats the house
+        until the backup does. False until the actuators are initialized and
+        the usable energy is known, which reads as 0 before that. Asked after
+        engage_brain, which turns the heat pump off first."""
+        return (
+            self.top_state == LocalControlTopState.Normal
+            and self.heat_pump_monitor.down
+            and self.actuators_initialized
+            and not self.is_initializing()
+            and self.data.channel_has_value(HCN.usable_energy)
+            and self.uses_backup_when_cold()
+            and self.is_onpeak()
+            and self.stores_empty()
+        )
 
     @property
     def scada_blind_node(self) -> ShNode:
@@ -278,7 +317,7 @@ class LocalControlTouBase(House0Hydronic):
                 self.check_boiler_backup(time.monotonic())
 
             # Update top state
-            if self.top_state in self.COLD_STATES and not self.house_cold and not self.is_onpeak():
+            if self.top_state in self.COLD_STATES and not self.house_cold and self.may_leave_cold_state():
                 self.trigger_zones_at_setpoint_offpeak()
             elif self.top_state == LocalControlTopState.ScadaBlind:
                 if self.heating_forecast and self.buffer_fresh():
@@ -299,6 +338,10 @@ class LocalControlTouBase(House0Hydronic):
 
             if self.top_state == LocalControlTopState.Normal:
                 self.engage_brain()
+
+            if self.needs_backup_for_dead_heat_pump():
+                self.heat_pump_monitor.log("the heat pump is down and the stores are empty: going to backup")
+                self.trigger_system_cold_event()
             await asyncio.sleep(self.MAIN_LOOP_SLEEP_SECONDS)
 
     @property
@@ -395,7 +438,8 @@ class LocalControlTouBase(House0Hydronic):
 
     def trigger_system_cold_event(self) -> None:
         """
-        Called on the cold watch's HouseCold to change top state from
+        Called on the cold watch's HouseCold, or without waiting for a cold
+        zone when needs_backup_for_dead_heat_pump, to change top state from
         Normal or ScadaBlind to InBackup or ColdOverride, by whether the
         house uses its backup when cold and that backup has not failed
         lately; the cold states need no data.
@@ -637,7 +681,7 @@ class LocalControlTouBase(House0Hydronic):
                     self.trigger_system_cold_event()
             case HouseWarm():
                 self.house_cold = False
-                if self.top_state in self.COLD_STATES and not self.is_onpeak():
+                if self.top_state in self.COLD_STATES and self.may_leave_cold_state():
                     self.trigger_zones_at_setpoint_offpeak()
             case GoDormant():
                 if len(self.my_actuators()) > 0:

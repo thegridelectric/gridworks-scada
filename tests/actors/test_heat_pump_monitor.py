@@ -6,11 +6,12 @@ heat works, and the outage kept across a restart."""
 
 import json
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from gwsproto.enums import DispatchRefusalReason, HpBossState, LogLevel
+from gwsproto.enums import DispatchRefusalReason, HpBossState, LocalControlTopState, LogLevel
 from gwsproto.named_types import AllyGivesUp, Glitch, SingleMachineState
 from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.house0.channel_names import House0ChannelNames as H0CN
@@ -18,7 +19,7 @@ from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatCha
 from gwsproto.names.hydronic_spaceheat.node_names import HydronicSpaceheatNodeNames as HSNN
 
 from actors.hydronic.shared import HydronicNode
-from actors.in_process_messages import HeatPumpDown
+from actors.in_process_messages import HeatPumpDown, HouseWarm
 from actors.local_control.house0.tou_base import (
     HEAT_PUMP_NOT_RUNNING,
     NO_WORKING_HEAT_SOURCE,
@@ -272,6 +273,97 @@ def test_a_dead_heat_pump_without_a_backup_says_no_heat_source_works_once(
     monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: False)
     impl.check_heat_pump(NOT_RUNNING + 3)
     assert len(glitches(impl, NO_WORKING_HEAT_SOURCE)) == 2
+
+
+# ---- to backup and back ----
+
+
+@pytest.fixture
+def empty_house(impl: LocalControlTouBase, monkeypatch: pytest.MonkeyPatch) -> LocalControlTouBase:
+    """A house in Normal whose heat pump just failed, its stores empty and
+    its backup usable."""
+    monkeypatch.setattr(impl, "uses_backup_when_cold", lambda: True)
+    monkeypatch.setattr(impl, "stores_empty", lambda: True)
+    monkeypatch.setattr(impl, "is_initializing", lambda: False)
+    monkeypatch.setattr(impl, "in_onpeak_window", lambda at: False)
+    impl.actuators_initialized = True
+    impl.data.record_latest(HCN.usable_energy, 0, int(time.time() * 1000))
+    fail_heat_pump(impl)
+    return impl
+
+
+def test_a_dead_heat_pump_with_empty_stores_needs_the_backup(
+    empty_house: LocalControlTouBase,
+) -> None:
+    assert empty_house.top_state == LocalControlTopState.Normal
+    assert not empty_house.house_cold
+    assert empty_house.needs_backup_for_dead_heat_pump()
+    empty_house.trigger_system_cold_event()
+    assert empty_house.top_state == LocalControlTopState.InBackup
+    assert not empty_house.needs_backup_for_dead_heat_pump()
+
+
+@pytest.mark.parametrize(
+    ("method", "value"),
+    [
+        ("stores_empty", False),
+        ("uses_backup_when_cold", False),
+        ("is_initializing", True),
+        ("is_onpeak", False),  # the retry is under way
+    ],
+)
+def test_no_backup_for_a_dead_heat_pump_while(
+    empty_house: LocalControlTouBase, monkeypatch: pytest.MonkeyPatch, method: str, value: bool
+) -> None:
+    monkeypatch.setattr(empty_house, method, lambda: value)
+    assert not empty_house.needs_backup_for_dead_heat_pump()
+
+
+def test_no_backup_for_a_dead_heat_pump_before_the_usable_energy_is_known(
+    empty_house: LocalControlTouBase,
+) -> None:
+    empty_house.data.record_latest(HCN.usable_energy, None, None)
+    assert not empty_house.needs_backup_for_dead_heat_pump()
+
+
+def test_no_backup_with_empty_stores_while_the_heat_pump_works(
+    empty_house: LocalControlTouBase,
+) -> None:
+    hp_power(empty_house, ON_W)
+    empty_house.check_heat_pump(time.monotonic())
+    assert not empty_house.needs_backup_for_dead_heat_pump()
+
+
+@pytest.mark.parametrize(("minutes_to_onpeak", "leaves"), [(10, False), (24, False), (26, True)])
+def test_a_retry_leaves_backup_only_with_room_for_it_before_onpeak(
+    empty_house: LocalControlTouBase,
+    monkeypatch: pytest.MonkeyPatch,
+    minutes_to_onpeak: int,
+    leaves: bool,
+) -> None:
+    empty_house.trigger_system_cold_event()
+    assert not empty_house.may_leave_cold_state()
+
+    empty_house.heat_pump_monitor.failed_at_s = time.monotonic() - RETRY
+    opens = datetime.now(empty_house.timezone) + timedelta(minutes=minutes_to_onpeak)
+    monkeypatch.setattr(empty_house, "in_onpeak_window", lambda at: at >= opens)
+    assert empty_house.may_leave_cold_state() is leaves
+
+    watch = SimpleNamespace(Header=SimpleNamespace(Src=CoreNodeNames.cold_watch), Payload=HouseWarm())
+    empty_house.process_message(watch)
+    left = empty_house.top_state == LocalControlTopState.Normal
+    assert left is leaves
+
+
+def test_a_working_heat_pump_takes_the_house_back_right_before_onpeak(
+    empty_house: LocalControlTouBase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty_house.trigger_system_cold_event()
+    hp_power(empty_house, ON_W)
+    empty_house.check_heat_pump(time.monotonic())
+    opens = datetime.now(empty_house.timezone) + timedelta(minutes=10)
+    monkeypatch.setattr(empty_house, "in_onpeak_window", lambda at: at >= opens)
+    assert empty_house.may_leave_cold_state()
 
 
 # ---- across a restart ----
