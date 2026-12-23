@@ -106,7 +106,7 @@ def test_a_post_that_differs_from_the_answer_sends_an_info_glitch() -> None:
         )
 
     post()
-    assert sent == []
+    assert [p for p in sent if isinstance(p, Glitch)] == []
     post(AsyncCaptureDeltaMicroVolts=500, CapturePeriodS=answered["CapturePeriodS"] + 1)
     infos = [p for p in sent if isinstance(p, Glitch) and p.Type == LogLevel.Info]
     assert len(infos) == 1

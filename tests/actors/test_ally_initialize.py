@@ -165,6 +165,66 @@ async def test_an_all_tanks_ally_on_hazel_takes_a_contract() -> None:
         ally.cancel_initialize()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "hp_on", "hp_off"),
+    [
+        ("buffer-only", LeafAllyBufferOnlyState.HpOn, LeafAllyBufferOnlyState.HpOff),
+        ("all-tanks", LeafAllyAllTanksState.HpOnStoreOff, LeafAllyAllTanksState.HpOffStoreOff),
+    ],
+)
+async def test_an_onpeak_contract_is_kept_with_the_heat_pump_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, hp_on: str, hp_off: str
+) -> None:
+    """A contract that asks for power on-peak raises a Critical glitch as
+    the ally gets it, once per on-peak period. The scada still holds the contract, and the heat pump
+    is off for as long as it is on-peak: an ally that has it on turns it off
+    with energy left in the contract."""
+    settings = ScadaApp.get_settings()
+    settings.paths.hardware_layout = CONFIG / WILLOW[0]
+    settings.paths.operational_params = mode_ops(tmp_path, MODES[mode])
+    settings.paths.mkdirs()
+    app = ScadaApp(app_settings=settings)
+    app.instantiate()
+    scada = app.scada
+    ally = app.get_communicator(CoreNodeNames.leaf_ally)._impl
+    sent: list[Any] = []
+    monkeypatch.setattr(ally, "_send_to", lambda dst, payload, src=None: sent.append(payload))
+    onpeak = True
+    monkeypatch.setattr(ally, "in_onpeak_window", lambda at: onpeak)
+    contract = a_contract(ally)
+    scada.contract_handler.start_new_contract_hb(
+        ltn_hb(scada, contract, SlowDispatchContractStatus.Created)
+    )
+    glitch = (LogLevel.Critical, "contract-asks-for-onpeak-power")
+
+    def glitches() -> list[tuple[LogLevel, str]]:
+        return [(p.Type, p.Summary) for p in sent if isinstance(p, Glitch)]
+
+    try:
+        ally.process_slow_dispatch_contract(ally.primary_scada, contract)
+        assert glitches() == [glitch]
+        assert scada.contract_handler.latest_scada_hb.Contract == contract
+        assert ally.remaining_watthours > 0
+        assert ally.hp_should_be_off()
+
+        ally.state = hp_on
+        ally.engage_brain()
+        assert ally.state == hp_off
+
+        ally.process_slow_dispatch_contract(ally.primary_scada, a_contract(ally))
+        assert glitches() == [glitch], "a second glitch in the same on-peak period"
+
+        onpeak = False
+        assert not ally.hp_should_be_off()
+        ally.clear_onpeak_glitch_if_offpeak()  # as each main-loop pass does
+        onpeak = True
+        ally.process_slow_dispatch_contract(ally.primary_scada, a_contract(ally))
+        assert glitches() == [glitch] * 2, "no glitch in the next on-peak period"
+    finally:
+        ally.cancel_initialize()
+
+
 def held_weather(app: ScadaApp) -> SimWeatherSource:
     weather = app.weather_source
     assert isinstance(weather, SimWeatherSource)
@@ -202,6 +262,8 @@ async def test_the_ally_judges_once_its_inputs_are_in(
         ally = leaf_ally(scada)
         await in_local_control(h, scada)
         sends = AllySends(monkeypatch, scada)
+        # Off-peak whatever the wall clock says: on-peak the contract is a glitch.
+        monkeypatch.setattr(ally._impl, "in_onpeak_window", lambda at: False)
         fresh_buffer(scada)
         contract = live_contract(scada)
         scada.process_scada_message(scada.ltn, ltn_hb(scada, contract, SlowDispatchContractStatus.Created))
