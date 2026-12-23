@@ -163,6 +163,7 @@ class AllTanksLeafAlly(House0Hydronic):
         self.log("Processing SlowDispatchContract!")
         if from_node != self.primary_scada:
             raise Exception("contract should come from scada!")
+        self.alert_if_onpeak_contract(contract)
 
         if self.state == LeafAllyAllTanksState.Dormant:
             self.log("Got a slow dispatch contract ... waking up")
@@ -384,6 +385,7 @@ class AllTanksLeafAlly(House0Hydronic):
         await asyncio.sleep(2)
         while not self._stop_requested:
             self._send(PatInternalWatchdogMessage(src=self.name))
+            self.clear_onpeak_glitch_if_offpeak()
 
             if self.state == LeafAllyAllTanksState.Dormant:
                 await asyncio.sleep(self.MAIN_LOOP_SLEEP_SECONDS)
@@ -399,6 +401,8 @@ class AllTanksLeafAlly(House0Hydronic):
 
             if self.state != LeafAllyAllTanksState.Initializing:  # initialize judges there
                 self.engage_brain()
+            elif self.is_onpeak():  # on-peak can open while initialize awaits its inputs
+                self.turn_off_hp()
             await asyncio.sleep(self.MAIN_LOOP_SLEEP_SECONDS)
 
     def update_relays(self) -> None:
@@ -481,6 +485,14 @@ class AllTanksLeafAlly(House0Hydronic):
             self.log(f"Trouble with set_010_defaults: {e}")
 
     def hp_should_be_off(self) -> bool:
+        """Always off on-peak, whatever the contract asks for. Otherwise off
+        once the contract's energy is used, except to avoid a needless stop
+        near the end of a contract."""
+        if self.is_onpeak():
+            if self.remaining_watthours:
+                self.log(f"On-peak: heat pump stays off with {self.remaining_watthours} Wh left in the contract")
+            return True
+
         if self.remaining_watthours:
             if self.remaining_watthours > 0:
                 return False

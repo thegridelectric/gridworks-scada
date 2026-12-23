@@ -58,7 +58,7 @@ from gwproactor import QOS
 from gwproactor.links import Transition
 from gwproactor.message import MQTTReceiptPayload
 
-from actors.in_process_messages import BreakServiceContract, ChannelSubscribe, MachineStateSubscribe
+from actors.in_process_messages import BreakServiceContract, ChannelSubscribe, HeatPumpDown, MachineStateSubscribe
 from actors.local_control_loader import LocalControl
 from actors.leaf_ally_loader import LeafAlly
 from actors.codec_factories import ScadaCodecFactory
@@ -392,6 +392,8 @@ class Scada(PrimeActor, ScadaInterface):
                     self.log(f"Trouble with ChannelFlatlined: \n {e}")
             case BreakServiceContract():
                 self.process_break_service_contract(from_node, payload)
+            case HeatPumpDown():
+                self.process_heat_pump_down(from_node, payload)
             case ChannelSubscribe():
                 self.process_channel_subscribe(from_node, payload)
             case ChannelReadings():
@@ -760,6 +762,27 @@ class Scada(PrimeActor, ScadaInterface):
         )
         save_operational_params(self.settings, self.ops)
         self.report_operating_status()
+        self.process_ally_gives_up(
+            from_node,
+            AllyGivesUp(Reason=DispatchRefusalReason.ServiceContractBroken, Cause=payload.Cause),
+        )
+
+    def process_heat_pump_down(self, from_node: ShNode, payload: HeatPumpDown) -> None:
+        """Local control saw the heat pump called without running. The scada
+        refuses dispatch with ServiceContractBroken until the heat pump is
+        seen running (dispatch_refusal reads the flag local control keeps),
+        reports the refusal on its operating status, and ends the contract it
+        holds. Unlike a cold house it leaves the ops word alone: the refusal
+        clears by itself. The Cause names the heat pump; refusal reason 000
+        has no word of its own for it."""
+        self.report_operating_status()
+        if not (
+            self.contract_handler.latest_scada_hb
+            or self.auto_state == MainAutoState.LeafTransactiveNode
+        ):
+            self.log(f"Heat pump down ({payload.Cause}); no dispatch contract to end")
+            return
+        self.log(f"Heat pump down ({payload.Cause}): ending the dispatch contract")
         self.process_ally_gives_up(
             from_node,
             AllyGivesUp(Reason=DispatchRefusalReason.ServiceContractBroken, Cause=payload.Cause),
@@ -1662,12 +1685,15 @@ class Scada(PrimeActor, ScadaInterface):
         """Why this scada will not take or keep a dispatch contract, asked
         now, or None when it takes one. Ordered by permanence: the deed on
         file, the ops word's hold (the operator's, then the broken service
-        contract), the sensing, then an admin session."""
+        contract), a heat pump that does not run, the sensing, then an admin
+        session."""
         if not deed_grants_dispatch(self.services.deed_on_file, self.layout):
             return DispatchRefusalReason.NoTaDeed
         if self.ops.DispatchHold.OperatorHold:
             return DispatchRefusalReason.OperatorHold
         if self.ops.DispatchHold.ServiceContractBroken:
+            return DispatchRefusalReason.ServiceContractBroken
+        if self.data.heat_pump_down:
             return DispatchRefusalReason.ServiceContractBroken
         if not self.buffer_fresh():
             return DispatchRefusalReason.ScadaBlind

@@ -14,7 +14,7 @@ import actors.hydronic.shared as shared
 from actors.pico_cycler import PicoCycler
 from gwsproto.conversions.temperature import Temperature
 from gwsproto.enums import ChangeZoneCallSource, ChangeRelayState, DayOfWeek, TelemetryName, Unit
-from gwsproto.named_types import FsmEvent, OperationalParams, TouWindow
+from gwsproto.named_types import FsmEvent, OperationalParams, SlowDispatchContract, TouWindow
 from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.node_names import HydronicSpaceheatNodeNames as HSNN
 from scada_app import ScadaApp
@@ -186,6 +186,35 @@ def test_tou_clock(
     at(monkeypatch, actor, weekday, hour, minute)
     assert actor.is_onpeak() is onpeak
     assert actor.just_before_onpeak() is just_before
+
+
+@pytest.mark.parametrize(
+    ("weekday", "hour", "minutes", "watts", "asks"),
+    [
+        (0, 6, 60, 5000, False),   # ends as on-peak opens
+        (0, 7, 60, 5000, True),    # first on-peak hour
+        (0, 7, 60, 0, False),      # on-peak, asks for nothing
+        (0, 11, 60, 5000, True),   # last hour of the morning peak
+        (0, 12, 60, 5000, False),  # starts as on-peak closes
+        (0, 15, 90, 5000, True),   # runs into the evening peak
+        (5, 8, 60, 5000, False),   # Saturday: never on-peak
+    ],
+)
+def test_a_contract_that_asks_for_onpeak_power(
+    actor: PicoCycler, weekday: int, hour: int, minutes: int, watts: int, asks: bool
+) -> None:
+    start = actor.timezone.localize(
+        real_datetime.datetime(2026, 1, 5) + real_datetime.timedelta(days=weekday, hours=hour)
+    )
+    contract = SlowDispatchContract(
+        ScadaAlias=actor.layout.scada_g_node_alias,
+        StartS=int(start.timestamp()),
+        DurationMinutes=minutes,
+        AvgPowerWatts=watts,
+        OilBoilerOn=False,
+        ContractId=str(uuid.uuid4()),
+    )
+    assert actor.asks_for_onpeak_power(contract) is asks
 
 
 def test_tou_clock_reads_the_ops_words_windows(actor: PicoCycler, monkeypatch: pytest.MonkeyPatch) -> None:

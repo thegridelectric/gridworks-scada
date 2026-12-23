@@ -221,7 +221,7 @@ class ColdJudgmentNode(HydronicNode):
                     zone.Name, circuit.SetpointChannelName, setpoint, temperature, now_s
                 ):
                     continue
-            if temperature.f <= setpoint.f - COLD_DELTA_F:
+            if round(setpoint.f - temperature.f, 1) >= COLD_DELTA_F:
                 cold.append(ColdZone(zone.Name, temperature, setpoint))
         return cold
 
