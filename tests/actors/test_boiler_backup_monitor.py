@@ -200,7 +200,7 @@ def test_a_cold_house_with_a_dead_boiler_goes_to_cold_override_until_the_retry(
 
     # Warm off-peak: back to Normal. Cold again before the retry: ColdOverride, not the boiler
     impl.trigger_zones_at_setpoint_offpeak()
-    assert impl.top_state == LocalControlTopState.ColdOverride
+    assert impl.top_state == LocalControlTopState.Normal
     tell(impl, CoreNodeNames.cold_watch, HouseCold(Cause="zone1 cold"))
     assert impl.top_state == LocalControlTopState.ColdOverride
 

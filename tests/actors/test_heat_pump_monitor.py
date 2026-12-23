@@ -127,8 +127,10 @@ def test_a_call_that_stops_starts_the_clock_over(monitor: HeatPumpMonitor) -> No
     call(monitor, HpBossState.HpOff)
     assert not monitor.has_failed(NOT_RUNNING / 2)
     call(monitor)
+    # The new call's clock starts on the pass that first sees it
     assert not monitor.has_failed(NOT_RUNNING)
-    assert monitor.has_failed(NOT_RUNNING / 2 + NOT_RUNNING)
+    assert not monitor.has_failed(2 * NOT_RUNNING - 1)
+    assert monitor.has_failed(2 * NOT_RUNNING)
 
 
 def test_the_outdoor_and_indoor_draws_add_up(monitor: HeatPumpMonitor) -> None:
