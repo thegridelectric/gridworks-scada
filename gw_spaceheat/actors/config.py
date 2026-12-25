@@ -143,4 +143,8 @@ class ScadaSettings(ScadaPathsSettings):
     power_meter_lost_after_s: float = POWER_METER_LOST_AFTER_S
     persister: PersisterSettings = PersisterSettings()
     admin: AdminLinkSettings = AdminLinkSettings(tls=TLSInfo(use_tls=False))
+    # Hack: when set, the Nolan heating machine holds the garage zone at this
+    # room temperature from the zone's own thermistor, its wall thermostat
+    # out of the circuit. Unset, every zone is on its thermostat.
+    garage_setpoint_f: float | None = None
     model_config = SettingsConfigDict(env_prefix="SCADA_", extra="ignore")

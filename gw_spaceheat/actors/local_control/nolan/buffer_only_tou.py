@@ -13,7 +13,14 @@ pump's own limits stop it when the buffer is hot.
 The postures are not states. Every zone is on its thermostat with the
 scada relay open; the store circuit is closed; the iso valve is open.
 All of it is commanded once, in the boot pass; the relay layer's
-assert-then-verify holds the pins between commands. The secondary pump
+assert-then-verify holds the pins between commands.
+
+The garage hack: with SCADA_GARAGE_SETPOINT_F set, the garage zone is
+on the scada instead of its wall thermostat, and every check drives its
+ops relay from the zone's room thermistor around that setpoint with a
+GARAGE_DEADBAND_F band: closed below the band, open above it, held
+inside it. A flatlined thermistor holds the last state and logs once
+per episode; with no reading yet the call stays open. The secondary pump
 is hp-boss's, not this machine's: it follows the heat pump whoever
 holds the tree.
 """
@@ -50,6 +57,7 @@ from gwsproto.named_types import (
     NolanFamilyParams,
     SingleMachineState,
     WakeUp,
+    ZoneCallCircuit,
 )
 from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.channel_names import (
@@ -95,6 +103,8 @@ class NolanBufferOnlyTou(NolanHydronic):
     MAIN_LOOP_SLEEP_SECONDS = 300
     TOU_CHECK_S = 60.0
     BAND_LOG_S = 600
+    GARAGE_ZONE = "garage"
+    GARAGE_DEADBAND_F = 1.0
 
     REQUIRED_NODES = (
         NolanNodeNames.iso_valve_relay,
@@ -223,6 +233,24 @@ class NolanBufferOnlyTou(NolanHydronic):
                 key=lambda c: c.CircuitPosition,
             )
         ]
+        self.garage_setpoint_f: Optional[float] = self.settings.garage_setpoint_f
+        self.garage: Optional[ZoneCallCircuit] = None
+        if self.garage_setpoint_f is not None:
+            garages = [
+                c
+                for c in self.layout.hydronic.ZoneCallCircuits or []
+                if c.ServesZone == self.GARAGE_ZONE and c.TempChannelName is not None
+            ]
+            if len(garages) != 1:
+                raise ValueError(
+                    f"SCADA_GARAGE_SETPOINT_F is set but the layout has "
+                    f"{len(garages)} zone call circuits serving "
+                    f"{self.GARAGE_ZONE} with a temp channel; need exactly one"
+                )
+            self.garage = garages[0]
+        # Whether the garage ops relay was last commanded closed.
+        self.garage_calling: bool = False
+        self.garage_stale_logged: bool = False
         self.buffer_full: bool = False
         self.next_band_log: Optional[datetime] = None
         # Whether the hp-boss was last commanded to a closed call.
@@ -253,6 +281,11 @@ class NolanBufferOnlyTou(NolanHydronic):
             f"call opens {self.traits.call_open_lead_s} s before on-peak, "
             f"for {device_type})"
         )
+        if self.garage is not None:
+            self.log(
+                f"garage hack: {self.garage.Name} held at {self.garage_setpoint_f} F "
+                f"from {self.garage.TempChannelName}, deadband {self.GARAGE_DEADBAND_F} F"
+            )
 
     @property
     def normal_node(self) -> ShNode:
@@ -371,14 +404,16 @@ class NolanBufferOnlyTou(NolanHydronic):
         on their thermostats, the store circuit closed, the backup elements
         open, the call open, the iso valve open. Initializing -> HpCallOff."""
         for failsafe, ops_relay in self.zone_relays:
-            self.send_state_command(
-                failsafe,
-                ChangeZoneCallSource.SwitchToWallThermostat.value,
-                from_node=self.boss,
+            source = (
+                ChangeZoneCallSource.SwitchToScada
+                if self.garage is not None and failsafe.Name == self.garage.FailsafeRelayNode
+                else ChangeZoneCallSource.SwitchToWallThermostat
             )
+            self.send_state_command(failsafe, source.value, from_node=self.boss)
             self.send_state_command(
                 ops_relay, ChangeRelayState.OpenRelay.value, from_node=self.boss
             )
+        self.garage_calling = False
         self.send_state_command(
             self.required_node(NolanNodeNames.charge_valve_relay),
             ChangeValveState.CloseValve.value,
@@ -398,11 +433,53 @@ class NolanBufferOnlyTou(NolanHydronic):
         )
         self.trigger_call_event(NolanLcBufferOnlyEvent.Boot)
 
+    # ---- the garage hack ----
+
+    def check_garage(self) -> None:
+        """Drive the garage ops relay from the zone's room thermistor:
+        closed below setpoint - deadband/2, open above setpoint + deadband/2,
+        held inside the band. A flatlined thermistor holds the last state
+        and logs once per episode."""
+        if self.garage is None or self.garage_setpoint_f is None:
+            return
+        channel = self.garage.TempChannelName
+        assert channel is not None
+        temp = self.channel_temperature(channel)
+        if temp is None or not self.channel_is_live(channel):
+            if not self.garage_stale_logged:
+                self.log(
+                    f"garage hack: {channel} has no live reading; call held "
+                    f"{'closed' if self.garage_calling else 'open'}"
+                )
+                self.garage_stale_logged = True
+            return
+        self.garage_stale_logged = False
+        half = self.GARAGE_DEADBAND_F / 2
+        if temp.f < self.garage_setpoint_f - half:
+            wanted = True
+        elif temp.f > self.garage_setpoint_f + half:
+            wanted = False
+        else:
+            return
+        if wanted == self.garage_calling:
+            return
+        self.send_state_command(
+            self.required_node(self.garage.OpsRelayNode),
+            (ChangeRelayState.CloseRelay if wanted else ChangeRelayState.OpenRelay).value,
+            from_node=self.boss,
+        )
+        self.garage_calling = wanted
+        self.log(
+            f"garage hack: {channel} {temp.f:.1f} F, setpoint {self.garage_setpoint_f} F; "
+            f"call {'closed' if wanted else 'open'}"
+        )
+
     # ---- the check, every TOU_CHECK_S ----
 
     def check(self, now: datetime) -> None:
         if not self.actuators_ready or self.top_state == LocalControlTopState.Dormant:
             return
+        self.check_garage()
         fresh = self.buffer_fresh()
         if self.top_state == LocalControlTopState.Normal and not fresh:
             self.trigger_top_event(LocalControlTopEvent.MissingData)

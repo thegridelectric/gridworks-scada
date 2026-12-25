@@ -141,10 +141,13 @@ def heating_ops(tmp_path: Path, uses_backup_when_cold: bool | None = None) -> Pa
     )
 
 
-def heating_machine(layout_path: Path, ops_path: Path) -> NolanBufferOnlyTou:
+def heating_machine(
+    layout_path: Path, ops_path: Path, garage_setpoint_f: float | None = None
+) -> NolanBufferOnlyTou:
     settings = ScadaApp.get_settings()
     settings.paths.hardware_layout = layout_path
     settings.paths.operational_params = ops_path
+    settings.garage_setpoint_f = garage_setpoint_f
     settings.paths.mkdirs()
     scada_app = ScadaApp(app_settings=settings)
     scada_app.instantiate()
@@ -167,6 +170,12 @@ def heat(tmp_path: Path) -> NolanBufferOnlyTou:
 def heat_with_backup(tmp_path: Path) -> NolanBufferOnlyTou:
     """Spruce using its buffer elements when cold."""
     return heating_machine(SPRUCE_LAYOUT, heating_ops(tmp_path, uses_backup_when_cold=True))
+
+
+@pytest.fixture
+def heat_garage68(tmp_path: Path) -> NolanBufferOnlyTou:
+    """Spruce with the garage hack: the garage held at 68 F from its thermistor."""
+    return heating_machine(SPRUCE_LAYOUT, heating_ops(tmp_path), garage_setpoint_f=68.0)
 
 
 def commands(actor: NolanBufferOnlyTou) -> list[tuple[str, str]]:
@@ -648,3 +657,146 @@ def test_heating_dormant_and_wake(heat: NolanBufferOnlyTou) -> None:
         NolanLcBufferOnlyState.HpCallOff,
     ]
     assert commands(heat) == ZONE_RELEASE + STORE_CLOSED + ELEMENTS_OFF + CALL_OFF + ISO_OPEN
+
+
+# ---- the garage hack ----
+
+GARAGE_TEMP = "zone4-garage-gw-temp"
+GARAGE_CALL_ON = [("zone4-garage-ops-relay", ChangeRelayState.CloseRelay.value)]
+GARAGE_CALL_OFF = [("zone4-garage-ops-relay", ChangeRelayState.OpenRelay.value)]
+GARAGE_ON_SCADA = [
+    (
+        f"zone{z}-{name}-failsafe-relay",
+        ChangeZoneCallSource.SwitchToScada.value
+        if name == "garage"
+        else ChangeZoneCallSource.SwitchToWallThermostat.value,
+    )
+    if kind == "failsafe"
+    else (f"zone{z}-{name}-ops-relay", ChangeRelayState.OpenRelay.value)
+    for z, name in (
+        (1, "bedrooms"),
+        (2, "living-rm"),
+        (3, "upstairs"),
+        (4, "garage"),
+        (5, "living-rm-fancoil"),
+    )
+    for kind in ("failsafe", "ops")
+]
+
+
+def garage_at(actor: NolanBufferOnlyTou, f: float, age_s: float = 0) -> None:
+    raw = actor.layout.channel_registry.temperature_from_f(GARAGE_TEMP, f).raw
+    read_at(actor, GARAGE_TEMP, raw, age_s)
+
+
+def test_garage_hack_off_by_default(heat: NolanBufferOnlyTou) -> None:
+    """Without the setting the machine has no garage circuit and the
+    check never touches a zone relay."""
+    assert heat.garage is None
+    heat.on_actuators_ready()
+    heat.sent.clear()
+    garage_at(heat, 60)
+    buffer_at(heat, 120, 130)
+    heat.check(OFFPEAK)
+    assert commands(heat) == []
+
+
+def test_garage_hack_boot_posture(heat_garage68: NolanBufferOnlyTou) -> None:
+    """With the setting, the boot puts the garage on the scada with its
+    ops relay open; every other zone is on its thermostat as before."""
+    heat = heat_garage68
+    assert heat.garage is not None and heat.garage.Name == "garage"
+    heat.on_actuators_ready()
+    assert commands(heat) == GARAGE_ON_SCADA + STORE_CLOSED + ELEMENTS_OFF + CALL_OFF + ISO_OPEN
+    assert not heat.garage_calling
+
+
+def test_garage_hack_deadband(heat_garage68: NolanBufferOnlyTou) -> None:
+    """Closed below 67.5 F, open above 68.5 F, held in between; a
+    repeated decision sends nothing."""
+    heat = heat_garage68
+    heat.on_actuators_ready()
+    buffer_at(heat, 120, 130)  # full: no HP call traffic in this test
+    heat.sent.clear()
+    garage_at(heat, 68.0)  # inside the band from open: holds open
+    heat.check(OFFPEAK)
+    assert commands(heat) == []
+    garage_at(heat, 67.4)
+    heat.check(OFFPEAK)
+    assert commands(heat) == GARAGE_CALL_ON
+    assert heat.garage_calling
+    heat.sent.clear()
+    heat.check(OFFPEAK)
+    assert commands(heat) == []
+    garage_at(heat, 68.4)  # inside the band from closed: holds closed
+    heat.check(OFFPEAK)
+    assert commands(heat) == []
+    garage_at(heat, 68.6)
+    heat.check(OFFPEAK)
+    assert commands(heat) == GARAGE_CALL_OFF
+    assert not heat.garage_calling
+    heat.sent.clear()
+    heat.check(ONPEAK)  # the garage call ignores the tariff
+    garage_at(heat, 67.0)
+    heat.check(ONPEAK)
+    assert commands(heat) == GARAGE_CALL_ON
+
+
+def test_garage_hack_holds_on_stale_reading(heat_garage68: NolanBufferOnlyTou) -> None:
+    """A flatlined thermistor holds the last call and logs once per
+    episode; a live reading again resumes the band."""
+    heat = heat_garage68
+    lines: list[str] = []
+    heat.log = lines.append  # type: ignore[method-assign]
+    heat.on_actuators_ready()
+    buffer_at(heat, 120, 130)
+    garage_at(heat, 67.0)
+    heat.check(OFFPEAK)
+    assert heat.garage_calling
+    heat.sent.clear()
+    garage_at(heat, 70.0, age_s=3600)
+    heat.check(OFFPEAK)
+    heat.check(OFFPEAK)
+    assert commands(heat) == []
+    assert heat.garage_calling
+    stale = [ln for ln in lines if "no live reading" in ln]
+    assert len(stale) == 1
+    assert "call held closed" in stale[0]
+    garage_at(heat, 70.0)
+    heat.check(OFFPEAK)
+    assert commands(heat) == GARAGE_CALL_OFF
+
+
+def test_garage_hack_no_reading_yet_leaves_call_open(heat_garage68: NolanBufferOnlyTou) -> None:
+    heat = heat_garage68
+    heat.on_actuators_ready()
+    buffer_at(heat, 120, 130)
+    heat.sent.clear()
+    heat.check(OFFPEAK)
+    assert commands(heat) == []
+    assert not heat.garage_calling
+
+
+def test_garage_hack_reboot_reasserts_the_posture(heat_garage68: NolanBufferOnlyTou) -> None:
+    """A dormant/wake cycle re-boots: the garage goes back on the scada
+    with the call open, and the band drives it again from there."""
+    heat = heat_garage68
+    heat.on_actuators_ready()
+    buffer_at(heat, 120, 130)
+    garage_at(heat, 67.0)
+    heat.check(OFFPEAK)
+    assert heat.garage_calling
+    for node in heat.my_actuators():  # admin has taken the tree
+        node.Handle = f"admin.{node.Name}"
+    heat.go_dormant()
+    heat.sent.clear()
+    heat.check(OFFPEAK)  # dormant: the garage band is silent too
+    assert commands(heat) == []
+    for node in heat.layout.actuators:  # the scada hands the tree back first
+        node.Handle = f"{heat.node.handle}.{node.Name}"
+    heat.wake_up()
+    assert commands(heat) == GARAGE_ON_SCADA + STORE_CLOSED + ELEMENTS_OFF + CALL_OFF + ISO_OPEN
+    assert not heat.garage_calling
+    heat.sent.clear()
+    heat.check(OFFPEAK)
+    assert commands(heat) == GARAGE_CALL_ON
