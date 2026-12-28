@@ -19,6 +19,7 @@ from actors.hydronic.shared import buffer_fresh, near_term_rswt_f
 from actors.sh_node_actor import ShNodeActor
 from tou_schedule import Window
 from gwsproto.data_classes.derived_channel import DerivedChannel
+from gwsproto.data_classes.hydronic_layout import CIRCULATOR_RUNNING_THRESHOLD
 from gwsproto.conversions.temperature import convert_temp_to_f
 from gwsproto.enums import (
     MainAutoState, Unit, HeatCallInterpretation, TelemetryName,
@@ -125,6 +126,8 @@ class DerivedGenerator(ShNodeActor):
         }
 
         self.derived_by_input: dict[str, list[DerivedChannel]] = {}
+        # circulator-running channel -> its threshold, in its input's unit
+        self.running_threshold: dict[str, int] = {}
         self.system_models: list[DerivedChannel] = []
         self.rolling_dist_energy_channels: list[DerivedChannel] = []
         self.house_deficit_channels: list[DerivedChannel] = []
@@ -191,6 +194,16 @@ class DerivedGenerator(ShNodeActor):
             if dc.InputChannelNames:
                 for ch in dc.InputChannelNames:
                     self.derived_by_input.setdefault(ch, []).append(dc)
+                if dc.Strategy == "circulator-running":
+                    in_unit = self.layout.channel_registry.unit(dc.InputChannelNames[0])
+                    param = CIRCULATOR_RUNNING_THRESHOLD.get(in_unit)  # type: ignore[arg-type]
+                    if param is None or dc.Parameters is None or param not in dc.Parameters:
+                        raise RuntimeError(
+                            f"circulator-running DerivedChannel '{dc.Name}' reads "
+                            f"'{dc.InputChannelNames[0]}' ({in_unit}) and needs "
+                            f"Parameters.{param or 'ThresholdW or ThresholdMicroAmps'}"
+                        )
+                    self.running_threshold[dc.Name] = dc.Parameters[param]
             elif dc.Strategy == "near-term-rswt":
                 if dc.OutputUnit != Unit.FahrenheitX100:
                     raise RuntimeError(
@@ -570,15 +583,14 @@ class DerivedGenerator(ShNodeActor):
     def handle_circulator_running(
         self, dc: DerivedChannel, payload: SingleReading | None = None
     ) -> None:
-        """Emit 1 while the circulator's power input exceeds
-        Parameters.ThresholdW and 0 otherwise: on every change and on the
-        period boundary."""
+        """Emit 1 while the circulator's input (its power or CT current)
+        exceeds the threshold held for it in the input's unit and 0
+        otherwise: on every change and on the period boundary."""
         if payload is None:
             return
 
-        assert dc.Parameters is not None
         assert dc.EmitPeriodS is not None
-        value = 1 if payload.Value > dc.Parameters["ThresholdW"] else 0
+        value = 1 if payload.Value > self.running_threshold[dc.Name] else 0
 
         now = time.time()
         last = self.last_emitted.get(dc.Name)

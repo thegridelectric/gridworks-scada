@@ -8,6 +8,7 @@ it takes depends on the hour and the day."""
 
 import asyncio
 import datetime
+import json
 import time
 import uuid
 from pathlib import Path
@@ -1099,3 +1100,77 @@ def test_near_term_rswt_is_silent_before_the_first_forecast(app: ScadaApp) -> No
 def test_near_term_rswt_is_silent_when_not_heating(app: ScadaApp) -> None:
     app.scada.data.ops = app.scada.data.ops.model_copy(update={"ServiceMode": ServiceMode.Cooling})
     assert emitted_near_term_rswt(app, MainAutoState.LocalControl) == []
+
+
+def hazel_with_secondary_pump_on_a_ct(tmp_path: Path, parameters: dict) -> ScadaApp:
+    """The hazel app with its secondary circulator run from a CT current
+    channel on secondary-btu instead of the meter's power channel, and the
+    running channel's Parameters as given."""
+    layout = json.loads((CONFIG / "gw.house0.no.sieg.hazel.layout.json").read_text())
+    ops = json.loads((CONFIG / "gw.house0.no.sieg.hazel.operational.params.json").read_text())
+    ct = "secondary-pump-ct-fundamental"
+    circ = next(c for c in layout["Hydronic"]["Circulators"] if c["PumpNodeName"] == "secondary-pump")
+    del circ["PowerChannelName"]
+    circ["CtChannelName"] = ct
+    layout["ShNodes"].append({
+        "TypeName": "spaceheat.node.gt", "Version": "304", "Name": ct,
+        "ActorClass": "NoActor", "DisplayName": "Secondary Pump Ct Fundamental",
+        "ShNodeId": str(uuid.uuid4()),
+    })
+    a_channel = layout["DataChannels"][0]
+    layout["DataChannels"].append({
+        "TypeName": "data.channel.gt", "Version": "004", "Name": ct,
+        "DisplayName": "Secondary Pump Ct Fundamental Rms Micro Amps",
+        "AboutNodeName": ct, "CapturedByNodeName": "secondary-btu",
+        "TelemetryName": "CurrentRmsMicroAmps", "Quantity": "Current",
+        "TerminalAssetAlias": a_channel["TerminalAssetAlias"], "Id": str(uuid.uuid4()),
+    })
+    running = next(d for d in layout["DerivedChannels"] if d["Name"] == HCN.secondary_pump_running)
+    running["InputChannelNames"] = [ct]
+    running["Parameters"] = parameters
+    ops["CaptureTuningList"].append({
+        "TypeName": "capture.tuning", "Version": "000", "ChannelName": ct,
+        "CapturePeriodS": 300, "AsyncCapture": True, "AsyncCaptureDelta": 20000,
+    })
+    (tmp_path / "layout.json").write_text(json.dumps(layout))
+    (tmp_path / "ops.json").write_text(json.dumps(ops))
+    settings = ScadaApp.get_settings()
+    settings.paths.hardware_layout = tmp_path / "layout.json"
+    settings.paths.operational_params = tmp_path / "ops.json"
+    settings.paths.mkdirs()
+    app = ScadaApp(app_settings=settings)
+    app.instantiate()
+    return app
+
+
+def test_circulator_running_over_a_ct_reads_threshold_micro_amps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A running channel whose input is a CT current channel takes its
+    threshold from Parameters.ThresholdMicroAmps, settled at construction,
+    and compares the current in microamps against it."""
+    app = hazel_with_secondary_pump_on_a_ct(tmp_path, {"ThresholdMicroAmps": 20000})
+    actor = app.get_communicator_as_type(CoreNodeNames.derived_generator, DerivedGenerator)
+    dc = actor.layout.derived_channels[HCN.secondary_pump_running]
+    assert actor.running_threshold[dc.Name] == 20000
+    sent: list[SingleReading] = []
+    monkeypatch.setattr(actor, "_send_to", lambda dst, msg: sent.append(msg))
+
+    def ct_micro_amps(value: int) -> SingleReading:
+        return SingleReading(
+            ChannelName="secondary-pump-ct-fundamental", Value=value,
+            ScadaReadTimeUnixMs=int(time.time() * 1000),
+        )
+
+    # elm's secondary pump on 2026-12-28: 1 to 2 mA off, 43 mA running
+    actor.handle_circulator_running(dc, ct_micro_amps(1570))
+    actor.handle_circulator_running(dc, ct_micro_amps(43259))
+    actor.handle_circulator_running(dc, ct_micro_amps(20000))
+    assert [r.Value for r in sent] == [0, 1, 0]
+
+
+def test_circulator_running_over_a_ct_refuses_a_watt_threshold(tmp_path: Path) -> None:
+    """ThresholdW over a current input is the wrong unit: the layout fails to
+    load rather than reading microamps as watts."""
+    with pytest.raises(Exception, match="Parameters.ThresholdMicroAmps is missing"):
+        hazel_with_secondary_pump_on_a_ct(tmp_path, {"ThresholdW": 4})

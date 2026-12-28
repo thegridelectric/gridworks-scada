@@ -70,6 +70,15 @@ class LoadArgs(typing.TypedDict):
     derived_channels: dict[str, DerivedChannel]
 
 
+# The one threshold parameter of a circulator-running DerivedChannel, named for
+# the unit of its input: watts over a PowerW channel, microamps over a CT's
+# CurrentRmsMicroAmps channel.
+CIRCULATOR_RUNNING_THRESHOLD: dict[TelemetryName, str] = {
+    TelemetryName.PowerW: "ThresholdW",
+    TelemetryName.CurrentRmsMicroAmps: "ThresholdMicroAmps",
+}
+
+
 class ChannelRegistry:
     def __init__(
         self,
@@ -763,7 +772,8 @@ class HydronicLayout:
                         )
 
                 case "circulator-running":
-                    # 1 while one PowerW input exceeds Parameters.ThresholdW,
+                    # 1 while its one input exceeds the threshold parameter
+                    # named for the input's unit (CIRCULATOR_RUNNING_THRESHOLD),
                     # 0 otherwise: a circulator's on-or-off as a layout fact.
                     if len(dc.InputChannelNames) != 1:
                         errors.append(
@@ -771,24 +781,36 @@ class HydronicLayout:
                             "'circulator-running' but does not declare exactly one "
                             "InputChannelName"
                         )
-                    elif self.channel_registry.unit(dc.InputChannelNames[0]) != TelemetryName.PowerW:
-                        errors.append(
-                            f"DerivedChannel '{dc.Name}' uses strategy "
-                            f"'circulator-running' but its InputChannelName "
-                            f"'{dc.InputChannelNames[0]}' is not a DataChannel with "
-                            "TelemetryName PowerW"
-                        )
-                    threshold = (dc.Parameters or {}).get("ThresholdW")
-                    if (
-                        not isinstance(threshold, int)
-                        or isinstance(threshold, bool)
-                        or threshold <= 0
-                    ):
-                        errors.append(
-                            f"DerivedChannel '{dc.Name}' uses strategy "
-                            "'circulator-running' but Parameters.ThresholdW is missing "
-                            "or not a positive integer"
-                        )
+                    else:
+                        in_unit = self.channel_registry.unit(dc.InputChannelNames[0])
+                        param = CIRCULATOR_RUNNING_THRESHOLD.get(in_unit)  # type: ignore[arg-type]
+                        if param is None:
+                            errors.append(
+                                f"DerivedChannel '{dc.Name}' uses strategy "
+                                f"'circulator-running' but its InputChannelName "
+                                f"'{dc.InputChannelNames[0]}' is not a DataChannel with "
+                                "TelemetryName PowerW or CurrentRmsMicroAmps"
+                            )
+                        else:
+                            params = dc.Parameters or {}
+                            threshold = params.get(param)
+                            if (
+                                not isinstance(threshold, int)
+                                or isinstance(threshold, bool)
+                                or threshold <= 0
+                            ):
+                                errors.append(
+                                    f"DerivedChannel '{dc.Name}' uses strategy "
+                                    f"'circulator-running' but Parameters.{param} is missing "
+                                    "or not a positive integer"
+                                )
+                            others = set(CIRCULATOR_RUNNING_THRESHOLD.values()) & set(params) - {param}
+                            if others:
+                                errors.append(
+                                    f"DerivedChannel '{dc.Name}' uses strategy "
+                                    f"'circulator-running' over a {in_unit.value} input but "
+                                    f"declares {sorted(others)}; only Parameters.{param} applies"
+                                )
                     if dc.OutputUnit != Unit.Unitless:
                         errors.append(
                             f"DerivedChannel '{dc.Name}' uses strategy "
