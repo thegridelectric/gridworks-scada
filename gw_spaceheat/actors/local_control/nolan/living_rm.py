@@ -114,6 +114,13 @@ class LivingRmWatch:
         self.capped_since: Optional[datetime] = None
         self.probe_started: Optional[datetime] = None
         self.last_glitch: Optional[datetime] = None
+        self.m.log(
+            f"living rm watch: {self.floor.Name} (dial) and {self.fancoil.Name} (fan coil) "
+            f"from {self.floor.TempChannelName} and {self.heat_call.Name}; authorized "
+            f"{self.authorized_f} F, raised-dial detect above {self.detect_f:.2f} F, cap "
+            f"{self.cap_f} F, floor hold {self.floor_hold.on_below_f:.2f}-{self.floor_hold.off_above_f:.2f} F, "
+            f"fan coil cut-in below {self.fancoil_hold.on_below_f:.2f} F, off above {self.fancoil_hold.off_above_f:.2f} F"
+        )
 
     @property
     def cap_f(self) -> float:
