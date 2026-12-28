@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from actors.hp_boss.sensing import HP_TRAITS, HpTraits, validated_hp_traits
 from actors.local_control.nolan.buffer_only_tou import NolanBufferOnlyTou
+from actors.local_control.nolan.living_rm import LivingRmState, LivingRmWatch
 from actors.in_process_messages import HouseCold, HouseWarm
 from actors.local_control_loader import LocalControl
 from gwsproto.enums import (
@@ -27,9 +28,11 @@ from gwsproto.enums import (
     ServiceMode,
     SimDeviceType,
     TurnHpOnOff,
+    LogLevel,
 )
 from gwsproto.named_types import (
     FsmEvent,
+    Glitch,
     OperationalParams,
     NolanLayout,
     SingleMachineState,
@@ -142,12 +145,17 @@ def heating_ops(tmp_path: Path, uses_backup_when_cold: bool | None = None) -> Pa
 
 
 def heating_machine(
-    layout_path: Path, ops_path: Path, garage_setpoint_f: float | None = None
+    layout_path: Path,
+    ops_path: Path,
+    garage_setpoint_f: float | None = None,
+    **setting_overrides: float | None,
 ) -> NolanBufferOnlyTou:
     settings = ScadaApp.get_settings()
     settings.paths.hardware_layout = layout_path
     settings.paths.operational_params = ops_path
     settings.garage_setpoint_f = garage_setpoint_f
+    for name, value in setting_overrides.items():
+        setattr(settings, name, value)
     settings.paths.mkdirs()
     scada_app = ScadaApp(app_settings=settings)
     scada_app.instantiate()
@@ -800,3 +808,267 @@ def test_garage_hack_reboot_reasserts_the_posture(heat_garage68: NolanBufferOnly
     heat.sent.clear()
     heat.check(OFFPEAK)
     assert commands(heat) == GARAGE_CALL_ON
+
+
+# ---- the living room watch ----
+
+LR_ROOM = "zone2-living-rm-gw-temp"
+LR_FLOOR = "zone2-living-rm-floor-temp"
+LR_CALL = "zone2-living-rm-heat-call"
+FAN_TO_SCADA = [("zone5-living-rm-fancoil-failsafe-relay", ChangeZoneCallSource.SwitchToScada.value)]
+FAN_TO_DIAL = [("zone5-living-rm-fancoil-failsafe-relay", ChangeZoneCallSource.SwitchToWallThermostat.value)]
+FAN_ON = [("zone5-living-rm-fancoil-ops-relay", ChangeRelayState.CloseRelay.value)]
+FAN_OFF = [("zone5-living-rm-fancoil-ops-relay", ChangeRelayState.OpenRelay.value)]
+FLOOR_TO_SCADA = [("zone2-living-rm-failsafe-relay", ChangeZoneCallSource.SwitchToScada.value)]
+FLOOR_TO_DIAL = [("zone2-living-rm-failsafe-relay", ChangeZoneCallSource.SwitchToWallThermostat.value)]
+FLOOR_ON = [("zone2-living-rm-ops-relay", ChangeRelayState.CloseRelay.value)]
+FLOOR_OFF = [("zone2-living-rm-ops-relay", ChangeRelayState.OpenRelay.value)]
+
+
+@pytest.fixture
+def heat_lr68(tmp_path: Path) -> NolanBufferOnlyTou:
+    """Spruce with the living room watch: authorized 68 F, cap 70 F."""
+    return heating_machine(
+        SPRUCE_LAYOUT, heating_ops(tmp_path), living_rm_authorized_setpoint_f=68.0
+    )
+
+
+def room_at(actor: NolanBufferOnlyTou, f: float, age_s: float = 0) -> None:
+    raw = actor.layout.channel_registry.temperature_from_f(LR_ROOM, f).raw
+    read_at(actor, LR_ROOM, raw, age_s)
+
+
+def floor_at(actor: NolanBufferOnlyTou, f: float) -> None:
+    raw = actor.layout.channel_registry.temperature_from_f(LR_FLOOR, f).raw
+    read_at(actor, LR_FLOOR, raw)
+
+
+def dial(actor: NolanBufferOnlyTou, calling: bool, age_s: float = 0) -> None:
+    read_at(actor, LR_CALL, 1 if calling else 0, age_s)
+
+
+def glitches(actor: NolanBufferOnlyTou) -> list[Glitch]:
+    return [p for _, p in actor.sent if isinstance(p, Glitch)]
+
+
+def armed(heat: NolanBufferOnlyTou) -> LivingRmWatch:
+    """Boot, settle the buffer full so the HP call is quiet, clear."""
+    heat.on_actuators_ready()
+    buffer_at(heat, 120, 130)
+    floor_at(heat, 71.2)
+    heat.sent.clear()
+    assert heat.living_rm is not None
+    return heat.living_rm
+
+
+def test_living_rm_off_by_default(heat: NolanBufferOnlyTou) -> None:
+    assert heat.living_rm is None
+
+
+def test_living_rm_construction(heat_lr68: NolanBufferOnlyTou) -> None:
+    """The watch finds the floor and fan coil circuits, computes the
+    thresholds from the settings, and the boot posture is unchanged."""
+    w = heat_lr68.living_rm
+    assert w is not None
+    assert w.floor.Name == "living-rm" and w.fancoil.Name == "living-rm-fancoil"
+    assert w.heat_call.Name == LR_CALL
+    assert w.cap_f == 70.0
+    assert w.detect_f == pytest.approx(68.096)
+    assert w.floor_hold.on_below_f == pytest.approx(69.80)
+    assert w.floor_hold.off_above_f == pytest.approx(69.90)
+    assert w.fancoil_hold.on_below_f == pytest.approx(69.60)
+    assert w.fancoil_hold.off_above_f == pytest.approx(70.00)
+    heat_lr68.on_actuators_ready()
+    assert commands(heat_lr68) == ZONE_RELEASE + STORE_CLOSED + ELEMENTS_OFF + CALL_OFF + ISO_OPEN
+    assert w.state == LivingRmState.DialHasZone
+
+
+def test_living_rm_step_must_sit_below_cutin(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="floor step"):
+        heating_machine(
+            SPRUCE_LAYOUT, heating_ops(tmp_path),
+            living_rm_authorized_setpoint_f=68.0, living_rm_floor_step_f=0.5,
+        )
+
+
+def test_living_rm_detects_a_raised_dial(heat_lr68: NolanBufferOnlyTou) -> None:
+    """A floor call with the room above authorized + 1.2 x band is a
+    raised dial: fan coil to the scada and on, one Critical glitch. A
+    call at the setpoint, or a warm room with no call, is nothing."""
+    heat = heat_lr68
+    w = armed(heat)
+    room_at(heat, 68.0)
+    dial(heat, True)
+    heat.check(OFFPEAK)
+    room_at(heat, 68.3)
+    dial(heat, False)
+    heat.check(OFFPEAK)
+    assert commands(heat) == [] and glitches(heat) == []
+    dial(heat, True)
+    heat.check(OFFPEAK)
+    assert w.state == LivingRmState.FanAssist
+    assert commands(heat) == FAN_TO_SCADA + FAN_ON
+    g = glitches(heat)
+    assert len(g) == 1 and g[0].Type == LogLevel.Critical and g[0].Summary == "living-rm-dial-raised"
+    assert "68.3" in g[0].Details
+
+
+def test_living_rm_no_live_room_reading_watches_nothing(heat_lr68: NolanBufferOnlyTou) -> None:
+    heat = heat_lr68
+    armed(heat)
+    dial(heat, True)
+    heat.check(OFFPEAK)  # no room reading at all
+    room_at(heat, 69.0, age_s=3600)  # flatlined
+    heat.check(OFFPEAK)
+    assert commands(heat) == []
+
+
+def test_living_rm_fan_assist_follows_the_dial_and_releases(heat_lr68: NolanBufferOnlyTou) -> None:
+    """In FanAssist the fan coil runs while the dial calls and the room is
+    under the cap; fifteen minutes of a satisfied dial hands the fan coil
+    back and the watch is DialHasZone with one glitch an hour at most."""
+    heat = heat_lr68
+    w = armed(heat)
+    room_at(heat, 68.3)
+    dial(heat, True)
+    t = OFFPEAK
+    heat.check(t)
+    heat.sent.clear()
+    dial(heat, False)
+    heat.check(t + timedelta(minutes=1))
+    assert commands(heat) == FAN_OFF
+    heat.sent.clear()
+    dial(heat, True)
+    heat.check(t + timedelta(minutes=2))
+    assert commands(heat) == FAN_ON
+    heat.sent.clear()
+    dial(heat, False)
+    heat.check(t + timedelta(minutes=3))
+    heat.check(t + timedelta(minutes=17))
+    assert commands(heat) == FAN_OFF
+    assert w.state == LivingRmState.FanAssist
+    heat.check(t + timedelta(minutes=18, seconds=1))
+    assert w.state == LivingRmState.DialHasZone
+    assert commands(heat) == FAN_OFF + FAN_TO_DIAL
+    heat.sent.clear()
+    dial(heat, True)  # the dial goes up again twenty minutes after the first glitch
+    heat.check(t + timedelta(minutes=20))
+    assert w.state == LivingRmState.FanAssist
+    assert commands(heat) == FAN_TO_SCADA + FAN_ON
+    assert glitches(heat) == []
+
+
+def test_living_rm_cap_and_two_stage_hold(heat_lr68: NolanBufferOnlyTou) -> None:
+    """Room at the cap: the scada takes the floor and holds two-stage.
+    The floor holds at cap - step; the fan coil cuts in only when the room
+    sags past the cut-in, and both open above their bands."""
+    heat = heat_lr68
+    w = armed(heat)
+    room_at(heat, 68.3)
+    dial(heat, True)
+    t = OFFPEAK
+    heat.check(t)
+    heat.sent.clear()
+    room_at(heat, 70.1)
+    heat.check(t + timedelta(minutes=1))
+    assert w.state == LivingRmState.Capped
+    assert commands(heat) == FLOOR_TO_SCADA + FLOOR_OFF + FAN_OFF
+    heat.sent.clear()
+    room_at(heat, 69.85)  # inside both bands: nothing
+    heat.check(t + timedelta(minutes=2))
+    assert commands(heat) == []
+    room_at(heat, 69.7)  # below the floor's band, above the fan coil's cut-in
+    heat.check(t + timedelta(minutes=3))
+    assert commands(heat) == FLOOR_ON
+    heat.sent.clear()
+    room_at(heat, 69.5)  # sagging through the cut-in: stage two
+    heat.check(t + timedelta(minutes=4))
+    assert commands(heat) == FAN_ON
+    heat.sent.clear()
+    room_at(heat, 69.95)  # floor satisfied, fan coil holds to the cap
+    heat.check(t + timedelta(minutes=5))
+    assert commands(heat) == FLOOR_OFF
+    heat.sent.clear()
+    room_at(heat, 70.05)
+    heat.check(t + timedelta(minutes=6))
+    assert commands(heat) == FAN_OFF
+    assert w.state == LivingRmState.Capped
+
+
+def test_living_rm_probe_retakes_and_releases(heat_lr68: NolanBufferOnlyTou) -> None:
+    """Every thirty minutes in Capped the floor goes back to its dial for
+    one check. A calling dial means it is still above the cap: retake. An
+    idle dial means it is satisfied: release everything to the dials."""
+    heat = heat_lr68
+    w = armed(heat)
+    room_at(heat, 68.3)
+    dial(heat, True)
+    t = OFFPEAK
+    heat.check(t)
+    room_at(heat, 70.1)
+    heat.check(t + timedelta(minutes=1))
+    assert w.state == LivingRmState.Capped
+    room_at(heat, 69.5)
+    heat.check(t + timedelta(minutes=2))  # floor and fan coil on
+    heat.sent.clear()
+    t_probe = t + timedelta(minutes=31)
+    heat.check(t_probe)
+    assert w.state == LivingRmState.Probing
+    assert commands(heat) == FAN_OFF + FLOOR_OFF + FLOOR_TO_DIAL
+    heat.sent.clear()
+    dial(heat, True)  # read after the probe started
+    heat.check(t_probe + timedelta(minutes=1))
+    assert w.state == LivingRmState.Capped
+    assert commands(heat) == FLOOR_TO_SCADA + FLOOR_OFF
+    heat.sent.clear()
+    room_at(heat, 70.1)
+    heat.check(t_probe + timedelta(minutes=32))
+    assert w.state == LivingRmState.Probing
+    heat.sent.clear()
+    dial(heat, False)
+    heat.check(t_probe + timedelta(minutes=33))
+    assert w.state == LivingRmState.DialHasZone
+    assert commands(heat) == FAN_TO_DIAL
+    assert not w.fancoil_on and not w.floor_on
+
+
+def test_living_rm_probe_without_a_fresh_reading_holds(heat_lr68: NolanBufferOnlyTou) -> None:
+    heat = heat_lr68
+    w = armed(heat)
+    room_at(heat, 68.3)
+    dial(heat, True)
+    t = OFFPEAK
+    heat.check(t)
+    room_at(heat, 70.1)
+    heat.check(t + timedelta(minutes=1))
+    t_probe = t + timedelta(minutes=31)
+    heat.check(t_probe)
+    assert w.state == LivingRmState.Probing
+    heat.sent.clear()
+    dial(heat, True, age_s=3600)  # the only reading is stale
+    heat.check(t_probe + timedelta(minutes=1))
+    assert w.state == LivingRmState.Probing
+    assert commands(heat) == []
+    heat.check(t_probe + timedelta(minutes=3))
+    assert w.state == LivingRmState.Capped
+    assert commands(heat) == FLOOR_TO_SCADA + FLOOR_OFF
+
+
+def test_living_rm_reboot_starts_over(heat_lr68: NolanBufferOnlyTou) -> None:
+    """A dormant/wake cycle re-boots every zone onto its dial, and the
+    watch starts from DialHasZone."""
+    heat = heat_lr68
+    w = armed(heat)
+    room_at(heat, 68.3)
+    dial(heat, True)
+    heat.check(OFFPEAK)
+    assert w.state == LivingRmState.FanAssist
+    for node in heat.my_actuators():
+        node.Handle = f"admin.{node.Name}"
+    heat.go_dormant()
+    for node in heat.layout.actuators:
+        node.Handle = f"{heat.node.handle}.{node.Name}"
+    heat.sent.clear()
+    heat.wake_up()
+    assert commands(heat) == ZONE_RELEASE + STORE_CLOSED + ELEMENTS_OFF + CALL_OFF + ISO_OPEN
+    assert w.state == LivingRmState.DialHasZone and not w.fancoil_on

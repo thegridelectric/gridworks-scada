@@ -20,7 +20,10 @@ on the scada instead of its wall thermostat, and every check drives its
 ops relay from the zone's room thermistor around that setpoint with a
 GARAGE_DEADBAND_F band: closed below the band, open above it, held
 inside it. A flatlined thermistor holds the last state and logs once
-per episode; with no reading yet the call stays open. The secondary pump
+per episode; with no reading yet the call stays open.
+
+The living room watch (living_rm.py) runs in the same check when
+SCADA_LIVING_RM_AUTHORIZED_SETPOINT_F is set. The secondary pump
 is hp-boss's, not this machine's: it follows the heat pump whoever
 holds the tree.
 """
@@ -40,6 +43,8 @@ from transitions import Machine
 from actors.hp_boss.sensing import HP_TRAITS, HpTraits
 from actors.hydronic.nolan import NolanHydronic
 from actors.in_process_messages import HouseCold, HouseWarm
+from actors.local_control.nolan.living_rm import LivingRmWatch
+from actors.local_control.nolan.zone_hold import ZoneHold
 from gwsproto.data_classes.sh_node import ShNode
 from gwsproto.enums import (
     ChangeRelayState,
@@ -248,9 +253,16 @@ class NolanBufferOnlyTou(NolanHydronic):
                     f"{self.GARAGE_ZONE} with a temp channel; need exactly one"
                 )
             self.garage = garages[0]
+        self.garage_hold: Optional[ZoneHold] = (
+            None if self.garage_setpoint_f is None
+            else ZoneHold(self.garage_setpoint_f, self.GARAGE_DEADBAND_F)
+        )
         # Whether the garage ops relay was last commanded closed.
         self.garage_calling: bool = False
         self.garage_stale_logged: bool = False
+        self.living_rm: Optional[LivingRmWatch] = (
+            LivingRmWatch(self) if self.settings.living_rm_authorized_setpoint_f is not None else None
+        )
         self.buffer_full: bool = False
         self.next_band_log: Optional[datetime] = None
         # Whether the hp-boss was last commanded to a closed call.
@@ -414,6 +426,8 @@ class NolanBufferOnlyTou(NolanHydronic):
                 ops_relay, ChangeRelayState.OpenRelay.value, from_node=self.boss
             )
         self.garage_calling = False
+        if self.living_rm is not None:
+            self.living_rm.boot()
         self.send_state_command(
             self.required_node(NolanNodeNames.charge_valve_relay),
             ChangeValveState.CloseValve.value,
@@ -454,13 +468,8 @@ class NolanBufferOnlyTou(NolanHydronic):
                 self.garage_stale_logged = True
             return
         self.garage_stale_logged = False
-        half = self.GARAGE_DEADBAND_F / 2
-        if temp.f < self.garage_setpoint_f - half:
-            wanted = True
-        elif temp.f > self.garage_setpoint_f + half:
-            wanted = False
-        else:
-            return
+        assert self.garage_hold is not None
+        wanted = self.garage_hold.wanted(temp.f, self.garage_calling)
         if wanted == self.garage_calling:
             return
         self.send_state_command(
@@ -480,6 +489,8 @@ class NolanBufferOnlyTou(NolanHydronic):
         if not self.actuators_ready or self.top_state == LocalControlTopState.Dormant:
             return
         self.check_garage()
+        if self.living_rm is not None:
+            self.living_rm.check(now)
         fresh = self.buffer_fresh()
         if self.top_state == LocalControlTopState.Normal and not fresh:
             self.trigger_top_event(LocalControlTopEvent.MissingData)
