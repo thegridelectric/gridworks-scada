@@ -150,11 +150,12 @@ class ScadaSettings(ScadaPathsSettings):
     # Hack: when set, the Nolan heating machine watches the living room for
     # a raised floor dial, answers with the fan coil and caps the room at
     # this setpoint plus the adder (actors/local_control/nolan/living_rm.py).
-    # The band is the floor dial's own hysteresis, measured from the
-    # journal; it moves into the layout's zone thermostat word with the
+    # A raise is a floor call with the room living_rm_raise_f or more above
+    # the dial's learned setpoint; the authorized setpoint only sets the
+    # cap. The raise moves into the layout's zone thermostat word with the
     # thermostat design (Linear OPS-757).
     living_rm_authorized_setpoint_f: float | None = None
-    living_rm_band_f: float = 0.08
+    living_rm_raise_f: float = 0.3
     living_rm_adder_f: float = 2.0
     living_rm_floor_step_f: float = 0.15
     living_rm_fancoil_cutin_f: float = 0.4

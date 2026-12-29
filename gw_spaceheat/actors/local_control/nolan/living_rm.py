@@ -3,9 +3,9 @@ dial, the scada caps the room at the authorized setpoint plus an adder.
 
 TEMPORARY HACK. This module and its .env constants are replaced by the
 thermostat design, Linear OPS-757 (thermostat-and-zone-control), which
-puts the dial's band in the layout's zone thermostat word, has the
-learned setpoint trigger on the rising edge, and gives the homeowner a
-UI in place of the glitch.
+puts the raise in the layout's zone thermostat word, has the learned
+setpoint trigger on the rising edge, and gives the homeowner a UI in
+place of the glitch.
 
 Spruce's living room has two zone call circuits on their own mechanical
 dials: the radiant floor (the zone's primary circuit, with the room
@@ -14,13 +14,21 @@ machine's check and is on only when SCADA_LIVING_RM_AUTHORIZED_SETPOINT_F
 is set. Its states:
 
   DialHasZone  Both circuits on their dials; the scada watches. A floor
-               call with the room already above authorized + 1.2 x the
-               dial's band means the dial was turned up: -> FanAssist,
-               with a Critical glitch (at most one an hour).
+               call with the room at least raise_f above the dial's
+               learned setpoint (the room at its last call-off, the
+               zone's setpoint channel) means the dial was turned up, and
+               so does a call with the room at the cap, whatever the
+               learned setpoint says: -> FanAssist, with a Warning glitch
+               (at most one an hour). With no learned setpoint yet (none
+               before the first call-off after boot) the watch does
+               nothing. The authorized setpoint plays no part here: a
+               dial resting above it, calling where its learned setpoint
+               says, is not a raise.
   FanAssist    The fan coil is on the scada and follows the floor's call,
                capped at authorized + adder; the floor stays on its dial.
-               Room at the cap -> Capped. Floor call off for RELEASE_MIN
-               -> DialHasZone (the dial is satisfied below the cap).
+               Room at the cap -> Capped, with a Critical glitch (at most
+               one an hour). Floor call off for RELEASE_MIN -> DialHasZone
+               (the dial is satisfied below the cap).
   Capped       The scada holds both circuits. Two-stage hold: the floor
                targets cap - floor_step with a 0.1 F deadband; the fan
                coil cuts in only when the room sags fancoil_cutin below
@@ -33,7 +41,7 @@ is set. Its states:
                the dial is satisfied -> DialHasZone, fan coil off. No
                fresh call reading within PROBE_MAX -> Capped (safe).
 
-The band, adder, floor step and fan coil cut-in are .env constants for
+The raise, adder, floor step and fan coil cut-in are .env constants for
 now. Every relay change and every state
 change is logged with room, floor and the floor-room gap, so the first
 cold-weather episode gives the data to fit the floor step to heat loss.
@@ -63,7 +71,6 @@ class LivingRmState(str, Enum):
 
 class LivingRmWatch:
     ZONE = "living-rm"
-    DETECT_BAND_FACTOR = 1.2
     FLOOR_HOLD_DEADBAND_F = 0.1
     RELEASE_MIN = timedelta(minutes=15)
     PROBE_PERIOD = timedelta(minutes=30)
@@ -75,12 +82,12 @@ class LivingRmWatch:
         s = machine.settings
         assert s.living_rm_authorized_setpoint_f is not None
         self.authorized_f: float = s.living_rm_authorized_setpoint_f
-        self.band_f: float = s.living_rm_band_f
+        self.raise_f: float = s.living_rm_raise_f
         self.adder_f: float = s.living_rm_adder_f
         self.floor_step_f: float = s.living_rm_floor_step_f
         self.fancoil_cutin_f: float = s.living_rm_fancoil_cutin_f
-        if not (0 < self.band_f and 0 < self.adder_f):
-            raise ValueError("living room band and adder must be positive")
+        if not (0 < self.raise_f and 0 < self.adder_f):
+            raise ValueError("living room raise and adder must be positive")
         if not (0 <= self.floor_step_f < self.fancoil_cutin_f):
             raise ValueError(
                 f"living room floor step {self.floor_step_f} must sit below the "
@@ -104,6 +111,9 @@ class LivingRmWatch:
             )
         self.floor: ZoneCallCircuit = floors[0]
         self.fancoil: ZoneCallCircuit = fancoils[0]
+        if self.floor.SetpointChannelName is None:
+            raise ValueError(f"the {self.ZONE} floor circuit has no setpoint channel to detect a raise against")
+        self.learned_channel: str = self.floor.SetpointChannelName
         self.heat_call: DerivedChannel = self.heat_call_channel(self.floor.WhitewireChannelName)
         self.state = LivingRmState.DialHasZone
         self.fancoil_on = False
@@ -113,11 +123,11 @@ class LivingRmWatch:
         self.call_off_since: Optional[datetime] = None
         self.capped_since: Optional[datetime] = None
         self.probe_started: Optional[datetime] = None
-        self.last_glitch: Optional[datetime] = None
+        self.last_glitch: dict[str, datetime] = {}
         self.m.log(
             f"living rm watch: {self.floor.Name} (dial) and {self.fancoil.Name} (fan coil) "
-            f"from {self.floor.TempChannelName} and {self.heat_call.Name}; authorized "
-            f"{self.authorized_f} F, raised-dial detect above {self.detect_f:.2f} F, cap "
+            f"from {self.floor.TempChannelName} and {self.heat_call.Name}; a raise is a call "
+            f"{self.raise_f} F above {self.learned_channel}; authorized {self.authorized_f} F, cap "
             f"{self.cap_f} F, floor hold {self.floor_hold.on_below_f:.2f}-{self.floor_hold.off_above_f:.2f} F, "
             f"fan coil cut-in below {self.fancoil_hold.on_below_f:.2f} F, off above {self.fancoil_hold.off_above_f:.2f} F"
         )
@@ -125,10 +135,6 @@ class LivingRmWatch:
     @property
     def cap_f(self) -> float:
         return self.authorized_f + self.adder_f
-
-    @property
-    def detect_f(self) -> float:
-        return self.authorized_f + self.DETECT_BAND_FACTOR * self.band_f
 
     def heat_call_channel(self, whitewire: str) -> DerivedChannel:
         for dc in self.m.layout.derived_channels.values():
@@ -144,6 +150,12 @@ class LivingRmWatch:
         if not self.m.channel_is_live(name):
             return None
         t = self.m.channel_temperature(name)
+        return None if t is None else t.f
+
+    def learned_f(self) -> Optional[float]:
+        """The dial's learned setpoint, the room at its last call-off;
+        None before the first call-off after boot."""
+        t = self.m.channel_temperature(self.learned_channel)
         return None if t is None else t.f
 
     def floor_f(self) -> Optional[float]:
@@ -216,16 +228,17 @@ class LivingRmWatch:
             f"gap {gap} F, authorized {self.authorized_f}, cap {self.cap_f}"
         )
 
-    def glitch(self, now: datetime, summary: str, details: str) -> None:
-        if self.last_glitch is not None and now - self.last_glitch < self.GLITCH_SPACING:
+    def glitch(self, now: datetime, level: LogLevel, summary: str, details: str) -> None:
+        last = self.last_glitch.get(summary)
+        if last is not None and now - last < self.GLITCH_SPACING:
             return
-        self.last_glitch = now
+        self.last_glitch[summary] = now
         self.m._send_to(
             self.m.layout.ltn,
             Glitch(
                 FromGNodeAlias=self.m.layout.scada_g_node_alias,
                 Node=self.m.node.Name,
-                Type=LogLevel.Critical,
+                Type=level,
                 Summary=summary,
                 Details=details,
             ),
@@ -261,18 +274,26 @@ class LivingRmWatch:
                 self.check_probing(now)
 
     def check_dial_has_zone(self, now: datetime, room: Optional[float]) -> None:
-        calling = self.dial_calling()
-        if room is None or not calling or room < self.detect_f:
+        if room is None or not self.dial_calling():
             return
-        self.enter(LivingRmState.FanAssist, f"floor dial calling with the room at {room:.2f} F, above {self.detect_f:.2f}")
+        learned = self.learned_f()
+        if room >= self.cap_f:
+            why = f"floor dial calling with the room at {room:.2f} F, at the cap {self.cap_f}"
+        elif learned is not None and room >= learned + self.raise_f:
+            why = f"floor dial calling with the room at {room:.2f} F, {room - learned:.2f} above its learned setpoint {learned:.2f}"
+        else:
+            return
+        self.enter(LivingRmState.FanAssist, why)
         self.fancoil_to_scada()
         self.set_fancoil(room < self.cap_f)
         self.call_off_since = None
         self.glitch(
             now,
+            LogLevel.Warning,
             "living-rm-dial-raised",
-            f"The living room floor dial is calling with the room at {room:.2f} F, above the "
-            f"authorized {self.authorized_f} F. Fan coil engaged; the room is capped at {self.cap_f} F.",
+            f"The living room floor dial was turned up: calling with the room at {room:.2f} F, "
+            f"learned setpoint {'n/a' if learned is None else f'{learned:.2f}'} F. "
+            f"Fan coil engaged; the room is capped at {self.cap_f} F (authorized {self.authorized_f} F).",
         )
 
     def check_fan_assist(self, now: datetime, room: Optional[float]) -> None:
@@ -282,6 +303,13 @@ class LivingRmWatch:
             self.floor_to_scada()
             self.set_fancoil(False)
             self.capped_since = now
+            self.glitch(
+                now,
+                LogLevel.Critical,
+                "living-rm-capped",
+                f"The living room reached the cap {self.cap_f} F (room {room:.2f} F). The scada holds "
+                f"the floor and fan coil below the cap until the dial is satisfied there.",
+            )
             return
         if calling is None:
             return

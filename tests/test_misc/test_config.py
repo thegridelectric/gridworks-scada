@@ -81,7 +81,7 @@ def test_scada_settings_defaults(default_test_env, clean_test_env, clean_scada_e
         contract_rep_logging_level=20,
         garage_setpoint_f=None,
         living_rm_authorized_setpoint_f=None,
-        living_rm_band_f=0.08,
+        living_rm_raise_f=0.3,
         living_rm_adder_f=2.0,
         living_rm_floor_step_f=0.15,
         living_rm_fancoil_cutin_f=0.4,
