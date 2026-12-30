@@ -39,8 +39,6 @@ class LocalControlTouBase(House0Hydronic):
     should inherit from this base class."""
     MAIN_LOOP_SLEEP_SECONDS = 60
     BLIND_MINUTES = 5
-    TURNS_HP_OFF_AT_ONPEAK_INIT = True
-    """Whether initializing the actuators on-peak turns the heat pump off."""
 
 
     COLD_STATES = (LocalControlTopState.InBackup, LocalControlTopState.ColdOverride)
@@ -232,7 +230,7 @@ class LocalControlTouBase(House0Hydronic):
                 await self.store_pump_doctor.run()
 
             # Update top state
-            if self.top_state in self.COLD_STATES and not self.house_cold and not self.is_onpeak():
+            if self.top_state in self.COLD_STATES and self.leaves_cold_state():
                 self.trigger_zones_at_setpoint_offpeak()
             elif self.top_state == LocalControlTopState.ScadaBlind:
                 if self.heating_forecast and self.buffer_fresh():
@@ -336,7 +334,7 @@ class LocalControlTouBase(House0Hydronic):
         self.hp_failsafe_switch_to_scada(from_node=self.normal_node)
         self.aquastat_ctrl_switch_to_scada(from_node=self.normal_node)
 
-        if self.TURNS_HP_OFF_AT_ONPEAK_INIT and self.is_onpeak():
+        if self.is_onpeak():
             self.log("Is on peak: turning off HP")
             self.turn_off_hp(from_node=self.normal_node)
 
@@ -346,6 +344,12 @@ class LocalControlTouBase(House0Hydronic):
         except ValueError as e:
             self.log(f"Trouble with set_010_defaults: {e}")
         self.actuators_initialized = True
+
+    def leaves_cold_state(self) -> bool:
+        """Whether a cold top state (InBackup, ColdOverride) returns to
+        Normal now: the house is no longer cold and it is off-peak. Read
+        by the main loop and on HouseWarm."""
+        return not self.house_cold and not self.is_onpeak()
 
     def trigger_system_cold_event(self) -> None:
         """
@@ -465,7 +469,7 @@ class LocalControlTouBase(House0Hydronic):
                     self.trigger_system_cold_event()
             case HouseWarm():
                 self.house_cold = False
-                if self.top_state in self.COLD_STATES and not self.is_onpeak():
+                if self.top_state in self.COLD_STATES and self.leaves_cold_state():
                     self.trigger_zones_at_setpoint_offpeak()
             case GoDormant():
                 if len(self.my_actuators()) > 0:

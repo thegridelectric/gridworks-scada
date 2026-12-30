@@ -15,7 +15,9 @@ from scada_app_interface import ScadaAppInterface
 
 
 class AllTanksNeverOffLocalControl(LocalControlTouBase):
-    """House0 AllTanks heating with the heat pump kept running.
+    """House0 AllTanks heating with the heat pump kept running. Kept on
+    jm/beech-hack as the machine beech ran the night of 2026-12-29; the
+    loader selects AllTanksStoreOnlyLocalControl instead.
 
     The heat pump heats the buffer while the buffer is empty and the store
     while the buffer is full, with no regard to the TOU schedule, no

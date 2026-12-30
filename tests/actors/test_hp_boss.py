@@ -44,7 +44,6 @@ from gwsproto.names.core.node_names import CoreNodeNames
 from gwsproto.names.hydronic_spaceheat.node_names import HydronicSpaceheatNodeNames as HSNN
 from gwsproto.names.house0.node_names import House0NodeNames
 from scada_app import ScadaApp
-from tests.utils.scada_live_test_helper import ops_word_with
 
 CONFIG = Path(__file__).parent.parent / "config"
 PAIRS = {
@@ -71,12 +70,6 @@ def capture(actor) -> list:
     sent: list = []
     actor._send_to = lambda dst, payload, src=None: sent.append((dst.name, payload))
     return sent
-
-
-def app_pair(app: ScadaApp) -> str:
-    """The PAIRS key the app was built from, by its layout file name."""
-    layout_name = Path(app.settings.paths.hardware_layout).name
-    return next(k for k, (layout, _) in PAIRS.items() if layout == layout_name)
 
 
 def hp_boss_actor(app: ScadaApp) -> HpBoss:
@@ -176,54 +169,36 @@ def test_hp_boss_in_every_tree(app: ScadaApp, boss: str) -> None:
     assert scada.hp_boss is hp_boss
 
 
-def test_hp_boss_boots_on_and_reports_it(app: ScadaApp) -> None:
-    """Out of Standby the boss starts HpOn, commands the call relay closed
-    so the relay holds that posture, and says so at start: the first
-    snapshot carries hp.boss.state. A heat pump running when the scada
-    stopped is still running when it starts (jm/beech-hack)."""
+def test_hp_boss_boots_off_and_reports_it(app: ScadaApp) -> None:
+    """The boss starts HpOff, commands the call relay open so the relay
+    holds that posture, and says so at start: the first snapshot carries
+    hp.boss.state, and the first TurnOn is not mistaken for a no-op."""
     actor = hp_boss_actor(app)
-    assert not actor.ops.Standby
+    assert actor.state == HpBossState.HpOff
     sent = capture(actor)
     actor.start()
     relay = app.scada.layout.hp_scada_ops_relay
-    assert actor.state == HpBossState.HpOn
-    assert reported_states(sent) == [HpBossState.HpOn]
-    assert relay_events(sent)[0] == (actor.node.handle, relay.handle, ChangeRelayState.CloseRelay)
-    assert [dst for dst, _ in sent][:2] == [relay.name, actor.primary_scada.name]
+    assert reported_states(sent) == [HpBossState.HpOff]
     if app.scada.layout.has_secondary_pump:
         # The pump runs until hp-watch says the unit is off: on at boot,
         # and the hack relay with it where the layout has one.
         pumps = pump_relays(app)
-        assert relay_events(sent)[1:] == [
-            (actor.node.handle, p.handle, ChangeRelayState.CloseRelay) for p in pumps
+        assert relay_events(sent) == [
+            (actor.node.handle, relay.handle, ChangeRelayState.OpenRelay),
+            *[(actor.node.handle, p.handle, ChangeRelayState.CloseRelay) for p in pumps],
+        ]
+        assert [dst for dst, _ in sent] == [
+            relay.name, actor.primary_scada.name, actor.primary_scada.name, *[p.name for p in pumps]
         ]
         assert [
             p.NodeName for _, p in sent if isinstance(p, MachineStateSubscribe)
         ] == [HSNN.hp_watch]
     else:
-        assert len(relay_events(sent)) == 1
-
-
-def test_hp_boss_boots_off_in_standby(app: ScadaApp, tmp_path: Path) -> None:
-    """In Standby the boss starts HpOff with the call relay open."""
-    layout, ops = PAIRS[app_pair(app)]
-    standby_ops = ops_word_with(
-        CONFIG / ops, tmp_path / ops, standby=True, sieg_loop_strategy=SiegLoopStrategy.HoldFullSend
-    )
-    settings = ScadaApp.get_settings()
-    settings.paths.hardware_layout = CONFIG / layout
-    settings.paths.operational_params = standby_ops
-    settings.paths.mkdirs()
-    standby_app = ScadaApp(app_settings=settings)
-    standby_app.instantiate()
-    actor = hp_boss_actor(standby_app)
-    assert actor.ops.Standby
-    sent = capture(actor)
-    actor.start()
-    relay = standby_app.scada.layout.hp_scada_ops_relay
-    assert actor.state == HpBossState.HpOff
-    assert reported_states(sent) == [HpBossState.HpOff]
-    assert relay_events(sent)[0] == (actor.node.handle, relay.handle, ChangeRelayState.OpenRelay)
+        assert relay_events(sent) == [
+            (actor.node.handle, relay.handle, ChangeRelayState.OpenRelay)
+        ]
+        assert [dst for dst, _ in sent] == [relay.name, actor.primary_scada.name]
+        assert not [p for _, p in sent if isinstance(p, MachineStateSubscribe)]
 
 
 def hp_watch_says(actor: HpBoss, state: SpruceHackHpState) -> None:
