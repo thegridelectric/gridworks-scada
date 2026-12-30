@@ -100,10 +100,6 @@ def events(lc: AllTanksNeverOffLocalControl) -> list[str]:
     return [p.EventName for _, p in lc.sent if isinstance(p, FsmEvent)]
 
 
-def warmed_up(lc: AllTanksNeverOffLocalControl) -> None:
-    lc.time_hp_turned_on = time.time() - lc.ops.HpTurnOnMinutes * 60 - 1
-
-
 def test_loader_selects_never_off_for_all_tanks_heating(lc: AllTanksNeverOffLocalControl) -> None:
     assert lc.state == S.Initializing
     assert lc.STORE_HOT_F == 170 and lc.MAX_EWT_F == 155
@@ -117,19 +113,18 @@ def test_empty_buffer_turns_the_heat_pump_on(lc: AllTanksNeverOffLocalControl) -
     assert TurnHpOnOff.TurnOff not in events(lc)
 
 
-def test_full_buffer_charges_the_store_on_peak_too(
+def test_full_buffer_charges_the_store_at_once_on_peak_and_in_defrost(
     lc: AllTanksNeverOffLocalControl, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_plant(lc, buffer_f=100, tank_top_f=100)
     lc.engage_brain()
     assert lc.state == S.HpOnStoreOff
     monkeypatch.setattr(lc, "is_onpeak", lambda: True)
+    monkeypatch.setattr(lc, "hp_in_defrost", lambda: True)
+    lc.sent.clear()
     set_plant(lc, buffer_f=140, tank_top_f=100)
     lc.engage_brain()
-    assert lc.state == S.HpOnStoreOff, "the heat pump warms up before the store charges"
-    warmed_up(lc)
-    lc.sent.clear()
-    lc.engage_brain()
+    lc.engage_brain()  # Initializing -> HpOnStoreOff -> HpOnStoreCharge
     assert lc.state == S.HpOnStoreCharge
     assert "ChargeStore" in events(lc)
     assert TurnHpOnOff.TurnOff not in events(lc)
@@ -138,11 +133,11 @@ def test_full_buffer_charges_the_store_on_peak_too(
 def test_store_hot_by_last_tank_top_turns_the_heat_pump_off(lc: AllTanksNeverOffLocalControl) -> None:
     set_plant(lc, buffer_f=140, tank_top_f=100)
     lc.engage_brain()
-    warmed_up(lc)
-    lc.engage_brain()
+    lc.engage_brain()  # Initializing -> HpOnStoreOff -> HpOnStoreCharge
     assert lc.state == S.HpOnStoreCharge
     set_plant(lc, buffer_f=140, tank_top_f=169)
     lc.engage_brain()
+    lc.engage_brain()  # Initializing -> HpOnStoreOff -> HpOnStoreCharge
     assert lc.state == S.HpOnStoreCharge
     lc.sent.clear()
     set_plant(lc, buffer_f=140, tank_top_f=170)
@@ -155,8 +150,7 @@ def test_store_hot_by_last_tank_top_turns_the_heat_pump_off(lc: AllTanksNeverOff
 def test_store_hot_by_return_water_turns_the_heat_pump_off(lc: AllTanksNeverOffLocalControl) -> None:
     set_plant(lc, buffer_f=140, tank_top_f=100)
     lc.engage_brain()
-    warmed_up(lc)
-    lc.engage_brain()
+    lc.engage_brain()  # Initializing -> HpOnStoreOff -> HpOnStoreCharge
     assert lc.state == S.HpOnStoreCharge
     lc.sent.clear()
     set_plant(lc, buffer_f=140, tank_top_f=120, return_f=155)
@@ -168,8 +162,7 @@ def test_store_hot_by_return_water_turns_the_heat_pump_off(lc: AllTanksNeverOffL
 def test_buffer_emptying_while_charging_goes_back_to_the_buffer(lc: AllTanksNeverOffLocalControl) -> None:
     set_plant(lc, buffer_f=140, tank_top_f=100)
     lc.engage_brain()
-    warmed_up(lc)
-    lc.engage_brain()
+    lc.engage_brain()  # Initializing -> HpOnStoreOff -> HpOnStoreCharge
     assert lc.state == S.HpOnStoreCharge
     lc.sent.clear()
     set_plant(lc, buffer_f=100, tank_top_f=120)

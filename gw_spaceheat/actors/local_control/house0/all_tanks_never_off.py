@@ -18,16 +18,17 @@ class AllTanksNeverOffLocalControl(LocalControlTouBase):
     """House0 AllTanks heating with the heat pump kept running.
 
     The heat pump heats the buffer while the buffer is empty and the store
-    while the buffer is full, with no regard to the TOU schedule. It turns
-    off only when the store is hot: the top of the last store tank reaches
+    while the buffer is full, with no regard to the TOU schedule, no
+    warm-up wait and no defrost watch: a heat pump throttling against a
+    full buffer reads as a defrost to the power signature, and the hold
+    that follows is the stop this machine exists to avoid. It turns off
+    only when the store is hot: the top of the last store tank reaches
     STORE_HOT_F, or the water returning to the heat pump reaches MAX_EWT_F.
     Off, it discharges the store into the buffer when the buffer is empty,
     and turns the heat pump back on when the buffer is empty and the store
     is no warmer than the buffer. The states and events are those of the
     AllTanks machine; their OnPeak/OffPeak names say nothing here.
     """
-    DEFROST_TIMEOUT_MINUTES = 20
-    STORE_DEFROST_DETECTION_MINUTES = 10
     TURNS_HP_OFF_AT_ONPEAK_INIT = False
     STORE_HOT_F = 170
     """The top of the last store tank at which the store is hot."""
@@ -48,7 +49,6 @@ class AllTanksNeverOffLocalControl(LocalControlTouBase):
             # Starting at: HP on, Store charging ======== HP -> storage
             {"trigger": "OffPeakBufferEmpty", "source": "HpOnStoreCharge", "dest": "HpOnStoreOff"},
             {"trigger": "OffPeakStorageReady", "source": "HpOnStoreCharge", "dest": "HpOffStoreOff"},
-            {"trigger": "DefrostDetected", "source": "HpOnStoreCharge", "dest": "HpOnStoreOff"},
             # Starting at: HP off, Store off ============ store is hot
             {"trigger": "OnPeakBufferEmpty", "source": "HpOffStoreOff", "dest": "HpOffStoreDischarge"},
             {"trigger": "OffPeakBufferEmpty", "source": "HpOffStoreOff", "dest": "HpOnStoreOff"},
@@ -70,9 +70,6 @@ class AllTanksNeverOffLocalControl(LocalControlTouBase):
         if not tanks:
             raise Exception("AllTanksNeverOff needs a store tank to read the store's last top from")
         self.last_tank_top_channel: str = tanks[max(tanks)].depth1
-        self.time_hp_turned_on = None
-        self.defrost_detected_since = None
-        self.time_started_charging_store = None
 
         self.machine = Machine(
             model=self,
@@ -163,34 +160,11 @@ class AllTanksNeverOffLocalControl(LocalControlTouBase):
                 if self.is_buffer_full():
                     if self.is_store_hot():
                         self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageReady)
-                    elif self.time_hp_turned_on is None:
-                        self.log("Could not find HP turn on time")
-                        self.alert("Could not find HP turn on time", "")
-                        self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageNotReady)
-                    elif time.time() - self.time_hp_turned_on < self.ops.HpTurnOnMinutes*60:
-                        self.log(f"HP warmup: {round((time.time() - self.time_hp_turned_on)/60, 1)} min since HP turned on, waiting {self.ops.HpTurnOnMinutes} min before charging store")
-                    elif self.hp_in_defrost():
-                        if self.defrost_detected_since is None:
-                            self.defrost_detected_since = int(time.time())
-                        if time.time() - self.defrost_detected_since < self.DEFROST_TIMEOUT_MINUTES*60:
-                            self.log("In defrost, waiting before charging store")
-                        else:
-                            self.log("Defrost timeout reached, charging store")
-                            self.defrost_detected_since = None
-                            self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageNotReady)
                     else:
-                        self.defrost_detected_since = None
                         self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageNotReady)
 
             elif self.state==LocalControlAllTanksState.HpOnStoreCharge:
-                if self.hp_in_defrost():
-                    if self.time_started_charging_store is not None and \
-                            time.time() - self.time_started_charging_store > self.STORE_DEFROST_DETECTION_MINUTES*60:
-                        self.defrost_detected_since = time.time()
-                        self.trigger_normal_event(LocalControlAllTanksEvent.DefrostDetected)
-                    else:
-                        self.log(f"Just started charging store (first {self.STORE_DEFROST_DETECTION_MINUTES} minutes), not yet detecting defrosts")
-                elif self.is_buffer_empty():
+                if self.is_buffer_empty():
                     self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferEmpty)
                 elif self.is_store_hot():
                     self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakStorageReady)
@@ -218,10 +192,8 @@ class AllTanksNeverOffLocalControl(LocalControlTouBase):
             return
         if "HpOn" not in previous_state and "HpOn" in self.state:
             self.turn_on_hp(from_node=self.normal_node)
-            self.time_hp_turned_on = time.time()
         if "HpOff" not in previous_state and "HpOff" in self.state:
             self.turn_off_hp(from_node=self.normal_node)
-            self.time_hp_turned_on = None
         if "StoreDischarge" in self.state:
             self.turn_on_store_pump(command_node=self.normal_node)
         else:
@@ -230,11 +202,6 @@ class AllTanksNeverOffLocalControl(LocalControlTouBase):
             self.valved_to_charge_store(from_node=self.normal_node)
         else:
             self.valved_to_discharge_store(from_node=self.normal_node)
-        if "HpOnStoreOff" in previous_state and "HpOnStoreCharge" in self.state:
-            self.log("Store was off and is now charging")
-            self.time_started_charging_store = time.time()
-        else:
-            self.time_started_charging_store = None
 
     def is_store_hot(self) -> bool:
         """The store is hot when the top of its last tank reads STORE_HOT_F
