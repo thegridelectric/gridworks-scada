@@ -39,6 +39,8 @@ class LocalControlTouBase(House0Hydronic):
     should inherit from this base class."""
     MAIN_LOOP_SLEEP_SECONDS = 60
     BLIND_MINUTES = 5
+    TURNS_HP_OFF_AT_ONPEAK_INIT = True
+    """Whether initializing the actuators on-peak turns the heat pump off."""
 
 
     COLD_STATES = (LocalControlTopState.InBackup, LocalControlTopState.ColdOverride)
@@ -334,7 +336,7 @@ class LocalControlTouBase(House0Hydronic):
         self.hp_failsafe_switch_to_scada(from_node=self.normal_node)
         self.aquastat_ctrl_switch_to_scada(from_node=self.normal_node)
 
-        if self.is_onpeak():
+        if self.TURNS_HP_OFF_AT_ONPEAK_INIT and self.is_onpeak():
             self.log("Is on peak: turning off HP")
             self.turn_off_hp(from_node=self.normal_node)
 

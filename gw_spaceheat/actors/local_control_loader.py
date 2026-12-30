@@ -39,8 +39,9 @@ class LocalControl(ShNodeActor):
             module = importlib.import_module("actors.local_control.nolan.buffer_only_tou")
             impl_class = getattr(module, "NolanBufferOnlyTou")
         elif house0 and service_mode == ServiceMode.Heating and seasonal_storage_mode == SeasonalStorageMode.AllTanks:
-            module = importlib.import_module("actors.local_control.house0.all_tanks_tou")
-            impl_class = getattr(module, "AllTanksTouLocalControl")
+            # jm/beech-hack: the heat pump stays on until the store is hot.
+            module = importlib.import_module("actors.local_control.house0.all_tanks_never_off")
+            impl_class = getattr(module, "AllTanksNeverOffLocalControl")
         elif house0 and service_mode == ServiceMode.Heating and seasonal_storage_mode == SeasonalStorageMode.BufferOnly:
             module = importlib.import_module("actors.local_control.house0.buffer_only_tou")
             impl_class = getattr(module, "BufferOnlyTouLocalControl")
