@@ -39,6 +39,17 @@ class BreakServiceContract(BaseModel):
     Version: Literal["000"] = "000"
 
 
+class HeatPumpDown(BaseModel):
+    """Local control's heat pump monitor has seen the heat pump called
+    without running: the first failure of an outage. A scada holding a
+    dispatch contract ends it with ServiceContractBroken. In-process, with no
+    sema word."""
+
+    Cause: str
+    TypeName: Literal["heat.pump.down"] = "heat.pump.down"
+    Version: Literal["000"] = "000"
+
+
 class HouseCold(BaseModel):
     """The cold watch's latch holds with the stores empty, the same look
     that breaks a dispatch contract, sent on every pass it holds: the

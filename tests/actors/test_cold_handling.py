@@ -201,6 +201,21 @@ def test_a_thermostat_zone_is_cold_two_degrees_under_its_setpoint(
     assert willow.is_system_cold(T0) is is_cold
 
 
+@pytest.mark.parametrize("setpoint_f", range(55, 81))
+def test_exactly_two_degrees_under_is_cold_at_every_whole_degree_setpoint(
+    willow: ColdWatch, monkeypatch: pytest.MonkeyPatch, setpoint_f: int
+) -> None:
+    """A thermostat reads in whole degrees F and the channel holds Celsius
+    x 100: its rounding must not hide a zone 2 F under, nor make one 1 F
+    under cold."""
+    monkeypatch.setattr(willow, "warming_up", lambda *args: False)
+    put_f(willow, f"{W_ZONE}-set", setpoint_f)
+    put_f(willow, f"{W_ZONE}-temp", setpoint_f - 1)
+    assert willow.is_system_cold(T0) is False
+    put_f(willow, f"{W_ZONE}-temp", setpoint_f - 2)
+    assert willow.is_system_cold(T0) is True
+
+
 @pytest.mark.parametrize(
     ("setpoint_at_onpeak_f", "current_setpoint_f", "temp_f", "is_cold"),
     [

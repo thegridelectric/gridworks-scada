@@ -15,7 +15,7 @@ from gwsproto.enums import (
     ChangeRelayState,
     TurnHpOnOff,
 )
-from gwsproto.named_types import FsmEvent, HeatingForecast, ZoneCallCircuit
+from gwsproto.named_types import FsmEvent, HeatingForecast, SlowDispatchContract, ZoneCallCircuit
 from gwsproto.names.hydronic_spaceheat.channel_names import HydronicSpaceheatChannelNames as HCN
 
 from actors.command_node import CommandNode
@@ -69,6 +69,9 @@ def channels_fresh(data: ScadaData, layout: HydronicLayout, names: Iterable[str]
 class HydronicNode(CommandNode):
     """CommandNode + the family-neutral hydronic surface."""
 
+    # Whether the leaf ally sent its on-peak contract glitch in this on-peak period
+    onpeak_glitch_sent: bool = False
+
     def just_before_onpeak(self) -> bool:
         """Within the two minutes before an on-peak window opens."""
         time_now = datetime.now(self.timezone)
@@ -82,6 +85,42 @@ class HydronicNode(CommandNode):
         return self.in_onpeak_window(time_now) or self.in_onpeak_window(
             time_now + timedelta(minutes=2)
         )
+
+    def asks_for_onpeak_power(self, contract: SlowDispatchContract) -> bool:
+        """The contract asks for power and at least one of its minutes is
+        on-peak. The tariff's windows open and close on the minute."""
+        if contract.AvgPowerWatts <= 0:
+            return False
+        start = datetime.fromtimestamp(contract.StartS, self.timezone)
+        return any(
+            self.in_onpeak_window(start + timedelta(minutes=minute))
+            for minute in range(contract.DurationMinutes)
+        )
+
+    def alert_if_onpeak_contract(self, contract: SlowDispatchContract) -> None:
+        """Critical glitch when a contract asks for power on-peak, once per
+        on-peak period. The LTN and the FLO have no notion of on-peak, so
+        the leaf ally is the one to notice."""
+        self.clear_onpeak_glitch_if_offpeak()
+        if self.onpeak_glitch_sent or not self.asks_for_onpeak_power(contract):
+            return
+        self.onpeak_glitch_sent = True
+        start = datetime.fromtimestamp(contract.StartS, self.timezone)
+        end = datetime.fromtimestamp(contract.contract_end_s(), self.timezone)
+        self.alert(
+            summary="contract-asks-for-onpeak-power",
+            details=(
+                f"Contract {contract.ContractId} asks for {contract.AvgPowerWatts} W on average "
+                f"over {start:%a %H:%M}-{end:%H:%M}, which is at least partly on-peak. "
+                "The leaf ally keeps the contract and leaves the heat pump off while on-peak. "
+                "Later contracts in this on-peak period raise no glitch."
+            ),
+        )
+
+    def clear_onpeak_glitch_if_offpeak(self) -> None:
+        """Off-peak again: the next on-peak period gets its own glitch."""
+        if not self.is_onpeak():
+            self.onpeak_glitch_sent = False
 
     @property
     def hp_boss(self) -> ShNode:

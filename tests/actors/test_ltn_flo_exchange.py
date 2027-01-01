@@ -3,6 +3,7 @@ out gw-wrapped to the flo class with a copy to the scada, and the answer
 that matches the request held becomes the bid to the maker, with a copy
 to the scada so the ear sees both sides of the FLO boundary."""
 
+import asyncio
 import copy
 
 import pytest
@@ -144,3 +145,20 @@ def test_a_second_answer_to_the_same_request_is_dropped(monkeypatch: pytest.Monk
     ltn.process_flo_recommendation(recommendation)
 
     assert len(services.published) == 2
+
+
+@pytest.mark.parametrize(
+    ("full", "empty", "ignored"),
+    [(True, None, True), (False, True, True), (False, False, False), (False, None, False)],
+)
+def test_a_buffer_kept_at_one_level_is_left_out_of_the_flo(
+    monkeypatch: pytest.MonkeyPatch, full: bool, empty: bool | None, ignored: bool
+) -> None:
+    o = ops()
+    o.FamilyParams.KeepBufferFull = full
+    o.FamilyParams.KeepBufferEmpty = empty
+    ltn, _ = ltn_with_stubs(monkeypatch)
+    monkeypatch.setattr(Ltn, "ops", property(lambda self: o))
+    assert ltn.ignore_buffer_energy is ignored
+    if ignored:
+        assert asyncio.run(ltn.get_buffer_available_kwh()) == 0

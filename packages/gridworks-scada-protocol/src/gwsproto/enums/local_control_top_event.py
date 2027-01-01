@@ -11,6 +11,7 @@ class LocalControlTopEvent(SemaEnum):
     MissingData = auto()
     DataAvailable = auto()
     CriticalZonesAtSetpointOffpeak = auto()
+    BackupFailed = auto()
 
     @classmethod
     def default(cls) -> "LocalControlTopEvent":

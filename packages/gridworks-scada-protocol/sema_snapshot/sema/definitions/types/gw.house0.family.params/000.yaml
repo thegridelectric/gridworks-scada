@@ -24,9 +24,22 @@ properties:
       above, so only a small slice of the tank swings between heat pump
       runs, and the LTN reports zero buffer-available kWh. The FLO then
       plans on the store alone, at the cost of the buffer's volume and more
-      frequent heat pump cycling. When false, the buffer drains from its top
-      sensor before a recharge and its energy counts toward what the FLO can
-      use. Local control does not read this flag.
+      frequent heat pump cycling. When neither this nor KeepBufferEmpty is
+      true, the buffer drains from its top sensor before a recharge and its
+      energy counts toward what the FLO can use. Local control does not read
+      this flag.
+
+  KeepBufferEmpty:
+    type: boolean
+    description: >
+      When true, the buffer is kept near empty, so that the heat goes to the
+      store the FLO plans on. The leaf ally cycles it on its top sensor,
+      charging when depth1 is below the required supply water temperature
+      and stopping when depth1 is a few degrees above it or depth2 has
+      reached it. The LTN reports zero buffer-available kWh. The cost is a
+      smaller reserve of hot water for heat pump starts and defrosts, and
+      more frequent switching of the store pump and valve. Local control
+      does not read this flag.
 
   SeasonalStorageMode:
     $ref: "https://schemas.electricity.works/enums/gw1.seasonal.storage.mode/000"
@@ -60,3 +73,7 @@ examples:
 
 x-gridworks:
   owner: "gridworks-energy"
+  axioms:
+    - number: 1
+      name: "FullOrEmptyNotBoth"
+      statement: "KeepBufferFull and KeepBufferEmpty SHALL NOT both be true."

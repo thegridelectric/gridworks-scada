@@ -50,6 +50,10 @@ def in_admin(scada: Scada) -> None:
     scada.AdminWakesUp()
 
 
+def heat_pump_down(scada: Scada) -> None:
+    scada.data.heat_pump_down = True
+
+
 ROWS: list[tuple[str, dict, Prepare, bool, DispatchRefusalReason | None]] = [
     # (id, ops changes, prepare, buffer fresh, reason)
     ("clean", {}, nothing, True, None),
@@ -58,10 +62,13 @@ ROWS: list[tuple[str, dict, Prepare, bool, DispatchRefusalReason | None]] = [
     ("broken", {"DispatchHold": hold(broken=True)}, nothing, True, DispatchRefusalReason.ServiceContractBroken),
     ("blind", {}, nothing, False, DispatchRefusalReason.ScadaBlind),
     ("in-admin", {}, in_admin, True, DispatchRefusalReason.InAdmin),
+    ("heat-pump-down", {}, heat_pump_down, True, DispatchRefusalReason.ServiceContractBroken),
     # permanence wins: the deed over the hold, the hold over the sensing, the sensing over admin
     ("no-deed-over-hold", {"DispatchHold": hold(operator=True)}, no_deed, True, DispatchRefusalReason.NoTaDeed),
     ("hold-over-blind", {"DispatchHold": hold(broken=True)}, nothing, False, DispatchRefusalReason.ServiceContractBroken),
     ("blind-over-admin", {}, in_admin, False, DispatchRefusalReason.ScadaBlind),
+    ("hold-over-heat-pump", {"DispatchHold": hold(operator=True)}, heat_pump_down, True, DispatchRefusalReason.OperatorHold),
+    ("heat-pump-over-blind", {}, heat_pump_down, False, DispatchRefusalReason.ServiceContractBroken),
 ]
 
 

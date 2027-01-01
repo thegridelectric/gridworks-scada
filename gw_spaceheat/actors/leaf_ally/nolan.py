@@ -73,6 +73,7 @@ class NolanLeafAlly(NolanHydronic):
     def process_message(self, message: Message) -> Result[bool, BaseException]:
         match message.Payload:
             case SlowDispatchContract():  # the scada's WakeUp for the ally
+                self.alert_if_onpeak_contract(message.Payload)
                 if self.state == LeafAllyBufferOnlyState.Dormant:
                     self.wake_up()
             case GoDormant():

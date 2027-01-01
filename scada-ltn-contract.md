@@ -62,6 +62,18 @@ Standby is not a reason of its own. The operational params word has an
 axiom that Standby implies `OperatorHold`, so a house in standby
 refuses as a held house.
 
+## On-peak
+
+The LTN and the FLO have no notion of on-peak; the leaf ally does, from
+the tariff in the operational params. During an on-peak window, and for
+the two minutes before one opens, the House0 leaf ally keeps the heat
+pump off whatever the contract asks for. The contract stands: the
+heartbeats keep reporting the energy used, and the hour ends with less
+energy than was contracted. A contract that asks for power in any
+on-peak minute raises a Critical glitch,
+`contract-asks-for-onpeak-power`, as soon as the leaf ally gets it, once
+per on-peak period.
+
 ## The TaDeed
 
 The deed is the first and highest authority over whether a scada
