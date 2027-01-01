@@ -96,12 +96,22 @@ class HpBoss(ShNodeActor):
         self.pump_on: Optional[bool] = None
 
     def start(self) -> None:
-        """Boots the call relay open and reports HpOff, so the relay holds
-        the posture the boss believes and the scada's latest-state list
-        carries hp-boss from the first snapshot; subscribes to hp-watch and
-        commands the pump where the plant has one."""
+        """Boots the call relay to the posture the boss believes and reports
+        it, so the scada's latest-state list carries hp-boss from the first
+        snapshot; subscribes to hp-watch and commands the pump where the
+        plant has one.
+
+        jm/beech-hack: out of Standby the boss boots HpOn with the call
+        relay closed. The relay board holds its pins across a restart of
+        the scada, so a heat pump running at the stop is still running at
+        the start, and a closed call on a closed pin changes nothing. In
+        Standby the boss boots HpOff with the call relay open."""
         self.begin(str(uuid.uuid4()))
-        self.open_hp_scada_ops_relay()
+        if self.ops.Standby:
+            self.open_hp_scada_ops_relay()
+        else:
+            self.state = HpBossState.HpOn
+            self.close_hp_scada_ops_relay()
         self.report_state()
         if self.pump is not None:
             self._send_to(self.primary_scada, MachineStateSubscribe(NodeName=HSNN.hp_watch))

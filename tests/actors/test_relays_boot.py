@@ -84,7 +84,7 @@ class LocalControlChoice(NamedTuple):
 
 # Axis 1: every local-control machine the loader can pick, House0 then Nolan.
 HOUSE0_CONTROLS = (
-    LocalControlChoice("AllTanksStoreOnlyLocalControl", False, SeasonalStorageMode.AllTanks, ServiceMode.Heating),
+    LocalControlChoice("AllTanksManualHpLocalControl", False, SeasonalStorageMode.AllTanks, ServiceMode.Heating),
     LocalControlChoice("BufferOnlyTouLocalControl", False, SeasonalStorageMode.BufferOnly, ServiceMode.Heating),
     LocalControlChoice("StandbyLocalControl", True, SeasonalStorageMode.AllTanks, ServiceMode.Heating),
 )

@@ -29,7 +29,7 @@ from actors.in_process_messages import BreakServiceContract, HouseCold, HouseWar
 from actors.scada_data import save_recorded_setpoints
 from scada_app_interface import ScadaAppInterface
 
-COLD_DELTA_F = 2.0  # a critical zone this far under its setpoint is cold
+COLD_DELTA_F = 6.0  # a critical zone this far under its setpoint is cold (jm/beech-hack: 2.0 on main)
 FREEZE_F = 40.0  # any circuit reading under this is freezing
 COLD_LATCH_S = 5 * 60  # how long the house is cold before the latch fires
 STILL_COLD_IN_BACKUP_S = 60 * 60  # how long cold in backup before saying so

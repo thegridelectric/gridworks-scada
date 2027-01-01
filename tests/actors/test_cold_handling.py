@@ -190,12 +190,12 @@ def to_local_control(actor: ColdWatch) -> list[HouseCold | HouseWarm]:
 W_ZONE = "zone1-main"
 
 
-@pytest.mark.parametrize(("temp_f", "is_cold"), [(67.9, True), (68.2, False), (70.0, False)])
-def test_a_thermostat_zone_is_cold_two_degrees_under_its_setpoint(
+@pytest.mark.parametrize(("temp_f", "is_cold"), [(63.9, True), (64.2, False), (70.0, False)])
+def test_a_thermostat_zone_is_cold_the_delta_under_its_setpoint(
     willow: ColdWatch, temp_f: float, is_cold: bool
 ) -> None:
     """The willow temperature channel is Celsius x 100, so the readings
-    sit a little either side of the 2 F line."""
+    sit a little either side of the COLD_DELTA_F line (6 F on jm/beech-hack)."""
     put_f(willow, f"{W_ZONE}-set", 70)
     put_f(willow, f"{W_ZONE}-temp", temp_f)
     assert willow.is_system_cold(T0) is is_cold
@@ -204,9 +204,9 @@ def test_a_thermostat_zone_is_cold_two_degrees_under_its_setpoint(
 @pytest.mark.parametrize(
     ("setpoint_at_onpeak_f", "current_setpoint_f", "temp_f", "is_cold"),
     [
-        (70, 74, 68.2, False),  # raised on-peak: judged against the lower
-        (74, 70, 68.2, False),  # lowered on-peak: judged against the lower
-        (74, 70, 67.9, True),
+        (70, 74, 64.2, False),  # raised on-peak: judged against the lower
+        (74, 70, 64.2, False),  # lowered on-peak: judged against the lower
+        (74, 70, 63.9, True),
     ],
 )
 def test_a_thermostat_zone_is_judged_against_the_lower_of_onpeak_start_and_now(
@@ -251,12 +251,12 @@ def test_each_channel_is_read_in_its_own_encoding(
     willow: ColdWatch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A setpoint held in Fahrenheit x 100 judges a zone temperature read
-    in Celsius x 100: 20.5 C is 68.9 F, not 2 F under 70 F; 19.4 C is."""
+    in Celsius x 100: 20.5 C is 68.9 F, not COLD_DELTA_F under 70 F; 17.7 C is."""
     monkeypatch.setattr(willow, "is_onpeak", lambda: True)
     willow.setpoints_at_onpeak_start = {f"{W_ZONE}-set": Temperature(7000, Unit.FahrenheitX100)}
     set_latest_value(willow.data, f"{W_ZONE}-temp", 2050)
     assert willow.is_system_cold(T0) is False
-    set_latest_value(willow.data, f"{W_ZONE}-temp", 1940)
+    set_latest_value(willow.data, f"{W_ZONE}-temp", 1770)
     assert willow.is_system_cold(T0) is True
 
 
@@ -324,17 +324,17 @@ def test_the_deficit_is_capped_at_ten_degrees(
 def test_a_setpoint_raise_is_not_cold_for_the_raise_over_four_degrees_an_hour(
     willow: ColdWatch,
 ) -> None:
-    """Four degrees up from a zone at its setpoint is an hour."""
+    """Six degrees up from a zone at its setpoint is an hour and a half."""
     put_f(willow, f"{W_ZONE}-temp", 70)
-    put_f(willow, f"{W_ZONE}-set", 74)
+    put_f(willow, f"{W_ZONE}-set", 76)
     assert willow.is_system_cold(T0 + 60) is False
-    assert willow.is_system_cold(T0 + 60 + H - 60) is False
-    assert willow.is_system_cold(T0 + 60 + H + 60) is True
+    assert willow.is_system_cold(T0 + 60 + 1.5 * H - 60) is False
+    assert willow.is_system_cold(T0 + 60 + 1.5 * H + 60) is True
 
 
 def test_a_thermostat_lowered_gets_no_allowance(willow: ColdWatch) -> None:
     put_f(willow, f"{W_ZONE}-set", 68)
-    put_f(willow, f"{W_ZONE}-temp", 65)
+    put_f(willow, f"{W_ZONE}-temp", 61)
     assert willow.is_system_cold(T0 + 60) is True
 
 
@@ -373,13 +373,13 @@ def test_a_learned_zone_with_no_recorded_setpoint_is_not_judged(nolan: ColdWatch
 @pytest.mark.parametrize(
     ("is_calling", "temp_f", "is_cold"),
     [
-        (True, 68.0, True),    # calling and 2 F under the record
-        (True, 68.1, False),
+        (True, 63.9, True),    # calling and COLD_DELTA_F under the record
+        (True, 64.1, False),
         (False, 60.0, False),  # no call: a lowered thermostat, not a cold house
         (True, 73.0, False),   # calling above the record: a raised thermostat
     ],
 )
-def test_a_learned_zone_is_cold_when_calling_two_degrees_under_its_record(
+def test_a_learned_zone_is_cold_when_calling_the_delta_under_its_record(
     nolan: ColdWatch, is_calling: bool, temp_f: float, is_cold: bool
 ) -> None:
     put_f(nolan, N_SET, 70)
@@ -396,7 +396,7 @@ def test_the_record_outlives_the_generator_withdrawing_its_setpoint(nolan: ColdW
     nolan.cold_watch(T0)
     put_f(nolan, N_SET, None)
     calling(nolan, N_ZONE, True)
-    put_f(nolan, N_TEMP, 67)
+    put_f(nolan, N_TEMP, 63)
     nolan.cold_watch(T0 + 60)
     assert nolan.is_system_cold(T0) is True
 
@@ -413,7 +413,7 @@ def test_the_record_outlives_a_restart_inside_a_long_heat_call(tmp_path: Path) -
     restarted = cold_watch(make_app(NOLAN, ops_path))
     assert restarted.data.latest_value(N_SET) is None
     calling(restarted, N_ZONE, True)
-    put_f(restarted, N_TEMP, 67)
+    put_f(restarted, N_TEMP, 63)
     assert restarted.is_system_cold(T0) is True
 
 
@@ -423,9 +423,9 @@ def test_a_new_setpoint_replaces_the_record(nolan: ColdWatch) -> None:
     put_f(nolan, N_SET, 64)
     nolan.cold_watch(T0 + 60)
     calling(nolan, N_ZONE, True)
-    put_f(nolan, N_TEMP, 63)
+    put_f(nolan, N_TEMP, 59)
     assert nolan.is_system_cold(T0) is False
-    put_f(nolan, N_TEMP, 61)
+    put_f(nolan, N_TEMP, 57)
     assert nolan.is_system_cold(T0) is True
 
 
@@ -449,7 +449,7 @@ def test_a_two_circuit_zone_is_judged_on_its_primary_circuit(nolan: ColdWatch) -
     a call on it alone does not make the zone cold."""
     put_f(nolan, f"{LIVING}-set", 70)
     nolan.cold_watch(T0)
-    put_f(nolan, f"{LIVING}-gw-temp", 66)
+    put_f(nolan, f"{LIVING}-gw-temp", 62)
     calling(nolan, FANCOIL, True)
     calling(nolan, LIVING, False)
     assert nolan.is_system_cold(T0) is False
@@ -465,7 +465,7 @@ def test_the_judgment_follows_the_circuit_and_not_the_zones_place(nolan: ColdWat
     put_f(nolan, N_SET, 70)
     nolan.cold_watch(T0)
     calling(nolan, N_ZONE, True)
-    put_f(nolan, N_TEMP, 66)
+    put_f(nolan, N_TEMP, 62)
     [zone] = nolan.cold_critical_zones(T0)
     assert zone.zone == "bedrooms"
     assert [r.ChannelName for r in nolan.data.recorded_setpoints.values()] == [N_SET]
@@ -475,7 +475,7 @@ def test_the_local_control_judges_against_the_watchs_record(nolan: ColdWatch) ->
     lc = local_control(nolan)
     put_f(nolan, N_SET, 70)
     calling(nolan, N_ZONE, True)
-    put_f(nolan, N_TEMP, 66)
+    put_f(nolan, N_TEMP, 62)
     assert lc.is_system_cold(T0) is False  # no record yet
     nolan.cold_watch(T0)
     assert lc.is_system_cold(T0) is True
@@ -511,10 +511,10 @@ def make_cold(actor: ColdWatch) -> None:
     if is_nolan(actor):
         put_f(actor, N_SET, 70)
         calling(actor, N_ZONE, True)
-        put_f(actor, N_TEMP, 66)
+        put_f(actor, N_TEMP, 62)
     else:
         put_f(actor, f"{W_ZONE}-set", 70)
-        put_f(actor, f"{W_ZONE}-temp", 66)
+        put_f(actor, f"{W_ZONE}-temp", 62)
 
 
 def make_warm(actor: ColdWatch) -> None:
