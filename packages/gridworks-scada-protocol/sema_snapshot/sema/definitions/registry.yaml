@@ -1,6 +1,6 @@
 metadata:
   registry_version: "1.0"
-  last_updated: "2026-12-17T09:00:00Z"
+  last_updated: "2027-01-01T22:25:00Z"
   maintainer: "gridworks-energy"
 
 formats:
@@ -2140,9 +2140,9 @@ types:
     versions:
       "000":
         schema_url: "https://schemas.electricity.works/types/gw.house0.family.params/000"
-        created: "2026-09-25T17:10:00Z"
+        created: "2027-01-01T22:25:00Z"
         status: "staging"
-        summary: "Initial version: SiegLoopStrategy, KeepBufferFull, SeasonalStorageMode. All required."
+        summary: "Initial version: SiegLoopStrategy, KeepBufferFull, SeasonalStorageMode, all required, and the optional KeepBufferEmpty. Axiom 1: KeepBufferFull and KeepBufferEmpty not both true."
         direct_dependencies:
           structural:
             - "gw1.seasonal.storage.mode:000"
@@ -2267,9 +2267,9 @@ types:
     versions:
       "000":
         schema_url: "https://schemas.electricity.works/types/gw.house0.no.sieg.family.params/000"
-        created: "2026-10-26T23:30:00Z"
+        created: "2027-01-01T22:25:00Z"
         status: "staging"
-        summary: "Initial version: KeepBufferFull, SeasonalStorageMode. All required. The House0 family without a Siegenthaler loop to steer."
+        summary: "Initial version: KeepBufferFull, SeasonalStorageMode, both required, and the optional KeepBufferEmpty. Axiom 1: KeepBufferFull and KeepBufferEmpty not both true. The House0 family without a Siegenthaler loop to steer."
         direct_dependencies:
           structural:
             - "gw1.seasonal.storage.mode:000"
@@ -2393,7 +2393,7 @@ types:
     versions:
       "000":
         schema_url: "https://schemas.electricity.works/types/gw.operational.params/000"
-        created: "2026-12-01T13:45:00Z"
+        created: "2027-01-01T22:25:00Z"
         status: "staging"
         summary: "Initial version: the operator-set parameters of one house, applied by its scada and copied by its LTN into each flo.params request."
         direct_dependencies:

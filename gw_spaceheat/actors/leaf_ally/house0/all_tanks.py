@@ -287,6 +287,7 @@ class AllTanksLeafAlly(House0Hydronic):
                         if (
                             self.is_buffer_empty(all_tanks_leaf_ally=True)
                             and not self.is_storage_colder_than_buffer(all_tanks_leaf_ally=True)
+                            and not self.low_buffer_at_store_top(HCN.buffer.depth1)
                         ):
                             self.trigger_event(LeafAllyAllTanksEvent.NoElecBufferEmpty)
                         else:
@@ -305,7 +306,7 @@ class AllTanksLeafAlly(House0Hydronic):
             elif self.state == LeafAllyAllTanksState.HpOnStoreOff:
                 if self.hp_should_be_off():
                     self.trigger_event(LeafAllyAllTanksEvent.NoMoreElec)
-                elif self.is_buffer_full() and not self.is_storage_full():
+                elif self.is_buffer_full(all_tanks_leaf_ally=True) and not self.is_storage_full():
                     if self.is_buffer_charge_limited():
                         self.trigger_event(LeafAllyAllTanksEvent.ElecBufferFull)
                     else:
@@ -359,6 +360,7 @@ class AllTanksLeafAlly(House0Hydronic):
                     if (
                         self.is_buffer_empty(all_tanks_leaf_ally=True)
                         and not self.is_storage_colder_than_buffer(all_tanks_leaf_ally=True)
+                        and not self.low_buffer_at_store_top(HCN.buffer.depth1)
                     ):
                         self.trigger_event(LeafAllyAllTanksEvent.NoElecBufferEmpty)
                 else:
@@ -371,8 +373,9 @@ class AllTanksLeafAlly(House0Hydronic):
             elif self.state == LeafAllyAllTanksState.HpOffStoreDischarge:
                 if self.hp_should_be_off():
                     if (
-                        self.is_buffer_full()
+                        self.is_buffer_full(all_tanks_leaf_ally=True)
                         or self.is_storage_colder_than_buffer(all_tanks_leaf_ally=True)
+                        or self.low_buffer_at_store_top(HCN.buffer.depth2)
                     ):
                         self.trigger_event(LeafAllyAllTanksEvent.NoElecBufferFull)
                 else:

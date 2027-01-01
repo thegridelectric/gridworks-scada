@@ -615,6 +615,11 @@ def keep_buffer_full(actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(actor.ops.FamilyParams, "KeepBufferFull", True)
 
 
+def keep_buffer_empty(actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(actor.ops.FamilyParams, "KeepBufferFull", False)
+    monkeypatch.setattr(actor.ops.FamilyParams, "KeepBufferEmpty", True)
+
+
 def info_glitches(actor: House0Hydronic) -> list[Glitch]:
     return [p for _, p in actor.sent if isinstance(p, Glitch)]
 
@@ -685,6 +690,96 @@ def test_buffer_full_without_forecast_caps_at_max_ewt(actor: House0Hydronic) -> 
     assert actor.is_buffer_full() is False
     set_temps(actor, buffer_depth3=170.1)
     assert actor.is_buffer_full() is True
+
+
+def test_low_buffer_is_full_when_depth1_is_five_over_the_rswt(
+    actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep_buffer_empty(actor, monkeypatch)
+    set_forecast(actor, [130.0] * 3, [10.0] * 3)
+    set_temps(actor, buffer_depth1=135.0, buffer_depth2=120.0, buffer_depth3=120.0)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is False
+    assert actor.is_buffer_empty(all_tanks_leaf_ally=True) is False
+    set_temps(actor, buffer_depth1=135.1)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is True
+    assert actor.is_buffer_full() is False  # local control still judges depth3
+    set_temps(actor, buffer_depth1=129.9)
+    assert actor.is_buffer_empty(all_tanks_leaf_ally=True) is True
+
+
+def test_low_buffer_is_full_when_depth2_reaches_the_rswt(
+    actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store at about RSWT never brings depth1 five over it."""
+    keep_buffer_empty(actor, monkeypatch)
+    set_forecast(actor, [130.0] * 3, [10.0] * 3)
+    set_temps(actor, buffer_depth1=130.0, buffer_depth2=129.9, buffer_depth3=120.0)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is False
+    set_temps(actor, buffer_depth2=130.0)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is True
+
+
+def test_low_buffer_full_thresholds_are_capped_at_max_ewt(
+    actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert actor.ops.HeatingCurve.MaxEwtF == 170
+    keep_buffer_empty(actor, monkeypatch)
+    set_temps(actor, buffer_depth1=170.0, buffer_depth2=169.9)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is False  # no forecast
+    set_forecast(actor, [168.0] * 3, [10.0] * 3)
+    set_temps(actor, buffer_depth2=160.0)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is False
+    set_temps(actor, buffer_depth1=170.1)  # over 170, not 173
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is True
+
+
+def test_low_buffer_full_without_its_top_sensors_judges_depth3(
+    actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep_buffer_empty(actor, monkeypatch)
+    set_forecast(actor, [130.0] * 3, [10.0] * 3)
+    set_temps(actor, buffer_depth3=130.1)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is True
+
+
+def test_low_buffer_at_store_top_is_within_three_of_the_store(
+    actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store under the RSWT: the buffer is never full, but it has all the
+    heat the store can give once depth2 is about as warm as the store's top."""
+    set_forecast(actor, [130.0] * 3, [10.0] * 3)
+    set_temps(actor, buffer_depth1=125.0, buffer_depth2=121.9, tank1_depth1=125.0)
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth1) is False  # ops word off
+    keep_buffer_empty(actor, monkeypatch)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is False
+    assert actor.is_storage_colder_than_buffer(all_tanks_leaf_ally=True) is False
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth1) is True
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth2) is False
+    set_temps(actor, buffer_depth2=122.0)
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth2) is True
+    set_temps(actor, buffer_depth1=121.9)
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth1) is False  # drained: start
+
+
+def test_low_buffer_at_store_top_needs_both_temperatures(
+    actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep_buffer_empty(actor, monkeypatch)
+    set_temps(actor, buffer_depth2=130.0)
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth2) is False
+    set_temps(actor, tank1_depth1=125.0)
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth2) is True
+    assert actor.low_buffer_at_store_top(HCN.buffer.depth1) is False
+
+
+def test_leaf_ally_judges_full_on_depth3_without_keep_buffer_empty(
+    actor: House0Hydronic, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_forecast(actor, [130.0] * 3, [10.0] * 3)
+    set_temps(actor, buffer_depth1=160.0, buffer_depth2=150.0, buffer_depth3=120.0)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is False
+    keep_buffer_full(actor, monkeypatch)
+    assert actor.is_buffer_full(all_tanks_leaf_ally=True) is False
 
 
 def test_buffer_full_proxies_in_order_and_each_sends_a_glitch(

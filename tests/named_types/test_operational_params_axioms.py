@@ -42,6 +42,23 @@ def test_gw_operational_params_family_block_is_discriminated() -> None:
     assert_refused(OperationalParams, d, match="SiegLoopStrategy")
 
 
+def refuses_a_buffer_kept_full_and_empty(name: str) -> None:
+    d = ops(name)
+    for full, empty in ((True, False), (False, True), (False, False)):
+        d["FamilyParams"].update(KeepBufferFull=full, KeepBufferEmpty=empty)
+        OperationalParams.model_validate(d)
+    d["FamilyParams"].update(KeepBufferFull=True, KeepBufferEmpty=True)
+    assert_refused(OperationalParams, d, match="Axiom 1 \\(FullOrEmptyNotBoth\\)")
+
+
+def test_gw_house0_family_params_axiom_1_full_and_empty() -> None:
+    refuses_a_buffer_kept_full_and_empty("gw.house0.orange.operational.params.json")
+
+
+def test_gw_house0_no_sieg_family_params_axiom_1_full_and_empty() -> None:
+    refuses_a_buffer_kept_full_and_empty("gw.house0.no.sieg.hazel.operational.params.json")
+
+
 def test_gw_operational_params_flo_tuning_is_discriminated() -> None:
     d = ops("gw.nolan.operational.params.json")
     d["FloTuning"]["TypeName"] = "flo.tuning.carol"

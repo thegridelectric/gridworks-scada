@@ -34,6 +34,14 @@ from sema_to_dc import zero_ten_power_on_volts_times_ten
 class House0Hydronic(ColdJudgmentNode):
     """The House0 plant surface."""
 
+    # With KeepBufferEmpty, how far over the near-term RSWT the top of the
+    # buffer is charged. Together with the charge starting under the RSWT, this
+    # is the band that keeps the store pump and valve from switching too often.
+    LOW_BUFFER_MARGIN_F = 5
+    # With KeepBufferEmpty, a buffer layer this close under the top of the store,
+    # or warmer, has all the heat the store can give it.
+    LOW_BUFFER_STORE_MARGIN_F = 3
+
     def close_tstat_common_relay(self, from_node: Optional[ShNode] = None) -> None:
         """
         Close tstat common relay (de-energizing relay 2).
@@ -564,16 +572,29 @@ class House0Hydronic(ColdJudgmentNode):
             odu = self.data.last_real_value(HCN.hp_odu_pwr)
         return idu is not None and odu is not None and idu + odu < signature.max_w
 
-    def is_buffer_full(self) -> bool:
+    def is_buffer_full(self, all_tanks_leaf_ally: bool = False) -> bool:
         """
         Returns True if the buffer is considered thermally full relative to
         near-term heating requirements.
+
+        For the all-tanks leaf ally with KeepBufferEmpty, full is judged at the
+        top of the buffer instead (is_low_buffer_full).
 
         Prefers the coldest buffer layer (depth3) as the authoritative signal.
         If unavailable, may infer buffer fullness from proxy temperatures
         (e.g. buffer cold pipe or store cold pipe while discharging), emitting
         an informational glitch when doing so.
         """
+        if (
+            all_tanks_leaf_ally
+            and self.ops.FamilyParams.KeepBufferEmpty
+            and (
+                HCN.buffer.depth1 in self.data.latest_temperatures_f
+                or HCN.buffer.depth2 in self.data.latest_temperatures_f
+            )
+        ):
+            return self.is_low_buffer_full()
+
         used_proxy: bool = True
 
         if HCN.buffer.depth3 in self.data.latest_temperatures_f:
@@ -623,6 +644,32 @@ class House0Hydronic(ColdJudgmentNode):
             )
             return False
 
+    def is_low_buffer_full(self) -> bool:
+        """
+        Returns True if a buffer kept near empty (KeepBufferEmpty) has enough
+        hot water at its top: depth1 is LOW_BUFFER_MARGIN_F above the near-term
+        RSWT, or depth2 has reached the near-term RSWT. The second condition
+        ends the charge when the store is at about RSWT, too cold to bring
+        depth1 over its threshold.
+        """
+        max_ewt_f = self.ops.HeatingCurve.MaxEwtF
+        if self.heating_forecast is None:
+            depth1_full_f = depth2_full_f = max_ewt_f
+        else:
+            max_rswt = round(near_term_rswt_f(self.heating_forecast), 1)
+            depth1_full_f = min(max_rswt + self.LOW_BUFFER_MARGIN_F, max_ewt_f)
+            depth2_full_f = min(max_rswt, max_ewt_f)
+
+        depth1_f = self.data.latest_temperatures_f.get(HCN.buffer.depth1)
+        depth2_f = self.data.latest_temperatures_f.get(HCN.buffer.depth2)
+        full = (depth1_f is not None and depth1_f > depth1_full_f) or (
+            depth2_f is not None and depth2_f >= depth2_full_f
+        )
+        self.log(
+            f"Low buffer {'full' if full else 'not full'} ({HCN.buffer.depth1}: {depth1_f} F, full above "
+            f"{depth1_full_f} F; {HCN.buffer.depth2}: {depth2_f} F, full at {depth2_full_f} F)"
+        )
+        return full
 
     def is_buffer_charge_limited(self) -> bool:
         """
@@ -645,6 +692,42 @@ class House0Hydronic(ColdJudgmentNode):
             self.log(f"{channel_used}: {self.data.latest_temperatures_f[channel_used]} F < {self.ops.HeatingCurve.MaxEwtF} F")
             return False
 
+    def store_top_channel(self) -> Optional[str]:
+        """The best available channel for the top of the store, or None."""
+        tanks = self.layout.store_tanks
+        if tanks and tanks[min(tanks)].depth1 in self.data.latest_temperatures_f:
+            return tanks[min(tanks)].depth1
+        if HCN.store_hot_pipe in self.data.latest_temperatures_f:
+            return HCN.store_hot_pipe
+        if HCN.buffer_hot_pipe in self.data.latest_temperatures_f:
+            return HCN.buffer_hot_pipe
+        return None
+
+    def low_buffer_at_store_top(self, buffer_channel: str) -> bool:
+        """
+        Returns True if the buffer is kept near empty (KeepBufferEmpty) and the
+        given buffer layer is about as warm as the top of the store, or warmer.
+
+        A store whose top is under the near-term RSWT never makes the buffer
+        full, and discharging on would only mix the store. The leaf ally stops
+        discharging when this holds at depth2, and does not start while it holds
+        at depth1, so the buffer drains by a layer in between.
+
+        Only for the heat pump off: with it on, the buffer is not limited by
+        the store. Returns False if either temperature is unavailable.
+        """
+        if not self.ops.FamilyParams.KeepBufferEmpty:
+            return False
+        store_top = self.store_top_channel()
+        if store_top is None or buffer_channel not in self.data.latest_temperatures_f:
+            return False
+        buffer_f = self.data.latest_temperatures_f[buffer_channel]
+        store_top_f = self.data.latest_temperatures_f[store_top]
+        if buffer_f < store_top_f - self.LOW_BUFFER_STORE_MARGIN_F:
+            return False
+        self.log(f"Low buffer as warm as the store can make it ({buffer_channel}: {buffer_f} F, {store_top}: {store_top_f} F)")
+        return True
+
     def is_storage_colder_than_buffer(self, min_delta_f: float = 5.4, all_tanks_leaf_ally: bool = False) -> bool:
         """
         Returns True if the top of the storage is at least `min_delta_f` colder
@@ -666,15 +749,8 @@ class House0Hydronic(ColdJudgmentNode):
         elif not all_tanks_leaf_ally or not self.ops.FamilyParams.KeepBufferFull:
             return False
 
-        # --- Determine storage top ---
-        tanks = self.layout.store_tanks
-        if tanks and tanks[min(tanks)].depth1 in self.data.latest_temperatures_f:
-            tank_top = tanks[min(tanks)].depth1
-        elif HCN.store_hot_pipe in self.data.latest_temperatures_f:
-            tank_top = HCN.store_hot_pipe
-        elif HCN.buffer_hot_pipe in self.data.latest_temperatures_f:
-            tank_top = HCN.buffer_hot_pipe
-        else:
+        tank_top = self.store_top_channel()
+        if tank_top is None:
             return False
 
         # --- Determine buffer bottom ---

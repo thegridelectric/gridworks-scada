@@ -368,7 +368,7 @@ types:
     versioning_strategy: "literal"
     versions:
       "000":
-        summary: "Initial version: SiegLoopStrategy, KeepBufferFull, SeasonalStorageMode. All required."
+        summary: "Initial version: SiegLoopStrategy, KeepBufferFull, SeasonalStorageMode, all required, and the optional KeepBufferEmpty. Axiom 1: KeepBufferFull and KeepBufferEmpty not both true."
 
   gw.house0.layout:
     latest_version: "000"
@@ -389,7 +389,7 @@ types:
     versioning_strategy: "literal"
     versions:
       "000":
-        summary: "Initial version: KeepBufferFull, SeasonalStorageMode. All required. The House0 family without a Siegenthaler loop to steer."
+        summary: "Initial version: KeepBufferFull, SeasonalStorageMode, both required, and the optional KeepBufferEmpty. Axiom 1: KeepBufferFull and KeepBufferEmpty not both true. The House0 family without a Siegenthaler loop to steer."
 
   gw.hydronic:
     latest_version: "000"

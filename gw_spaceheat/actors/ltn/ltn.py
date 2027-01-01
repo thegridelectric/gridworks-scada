@@ -269,7 +269,6 @@ class Ltn(PrimeActor):
         self.accepts_dispatch: bool = False
         self.service_mode: ServiceMode = ServiceMode.Heating
         self.seasonal_storage_mode: SeasonalStorageMode = SeasonalStorageMode.AllTanks
-        self.keep_buffer_full: bool = self.ops.FamilyParams.KeepBufferFull
 
     @classmethod
     def get_codec_factory(cls) -> LtnCodecFactory:
@@ -1126,8 +1125,15 @@ class Ltn(PrimeActor):
                 self.log(f"Storage model: {top_temp}({thermocline1}) ({len(layer_temps)} layers)")
                 return top_temp, top_temp, top_temp, thermocline1, thermocline1
     
+    @property
+    def ignore_buffer_energy(self) -> bool:
+        """The FLO plans on the store alone when the buffer is kept near full or
+        near empty. The Nolan family has no KeepBufferEmpty."""
+        family = self.ops.FamilyParams
+        return family.KeepBufferFull or bool(getattr(family, "KeepBufferEmpty", None))
+
     async def get_buffer_available_kwh(self):
-        if self.keep_buffer_full:
+        if self.ignore_buffer_energy:
             return 0
         if self.seasonal_storage_mode == SeasonalStorageMode.BufferOnly:
             return 0
