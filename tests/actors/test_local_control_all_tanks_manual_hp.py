@@ -152,8 +152,10 @@ def off_on_store(lc: AllTanksManualHpLocalControl) -> None:
 
 def test_loader_selects_manual_hp_for_all_tanks_heating(lc: AllTanksManualHpLocalControl) -> None:
     assert lc.state == S.Initializing
-    assert lc.STORE_HOT_F == 170 and lc.MAX_EWT_F == 155
+    assert lc.STORE_HOT_F == 180 and lc.MAX_EWT_F == 165
     assert lc.OFF_BELOW_W == 500 and lc.ON_ABOVE_W == 2000
+    assert lc.CHARGE_END_MARGIN_F == 5.0 and lc.PRE_PEAK_BUFFER_S == 3600
+    assert lc.DEFROST_ODU_W == 2000
 
 
 def test_on_peak_actuator_init_leaves_the_heat_pump_alone(
@@ -207,29 +209,147 @@ def test_full_buffer_charges_the_store_at_once_and_in_defrost(
     assert TurnHpOnOff.TurnOff not in events(lc)
 
 
-def test_store_hot_by_last_tank_top_opens_the_call(lc: AllTanksManualHpLocalControl) -> None:
+def test_store_hot_by_last_tank_top_ends_the_charge_then_opens_the_call_on_a_full_buffer(
+    lc: AllTanksManualHpLocalControl,
+) -> None:
     running(lc)
-    set_plant(lc, buffer_f=140, tank_top_f=169)
+    set_plant(lc, buffer_f=140, tank_top_f=179)
     lc.engage_brain()
     assert lc.state == S.HpOnStoreCharge
     lc.sent.clear()
-    set_plant(lc, buffer_f=140, tank_top_f=170)
+    set_plant(lc, buffer_f=140, tank_top_f=180)
     lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    assert "DischargeStore" in events(lc)
+    assert TurnHpOnOff.TurnOff not in events(lc)
+    lc.engage_brain()  # the buffer is full: off
     assert lc.state == S.HpOffStoreOff
     assert TurnHpOnOff.TurnOff in events(lc)
-    assert "DischargeStore" in events(lc)
 
 
-def test_store_hot_by_return_water_opens_the_call(lc: AllTanksManualHpLocalControl) -> None:
+def test_a_hot_store_with_a_buffer_not_full_heats_the_buffer_first(lc: AllTanksManualHpLocalControl) -> None:
+    """The charge ends on the hot store; the call stays closed until the
+    buffer reads full."""
     running(lc)
     set_plant(lc, buffer_f=140, tank_top_f=100)
     lc.engage_brain()
     assert lc.state == S.HpOnStoreCharge
     lc.sent.clear()
-    set_plant(lc, buffer_f=140, tank_top_f=120, return_f=155)
+    set_plant(lc, buffer_f=110, tank_top_f=180)  # under the RSWT line: not full
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    assert TurnHpOnOff.TurnOff not in events(lc)
+    set_plant(lc, buffer_f=140, tank_top_f=180)
     lc.engage_brain()
     assert lc.state == S.HpOffStoreOff
     assert TurnHpOnOff.TurnOff in events(lc)
+
+
+def test_store_hot_by_return_water_ends_the_charge(lc: AllTanksManualHpLocalControl) -> None:
+    running(lc)
+    set_plant(lc, buffer_f=140, tank_top_f=100)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreCharge
+    lc.sent.clear()
+    set_plant(lc, buffer_f=140, tank_top_f=120, return_f=165)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    lc.engage_brain()
+    assert lc.state == S.HpOffStoreOff
+    assert TurnHpOnOff.TurnOff in events(lc)
+
+
+def test_a_charge_ends_only_when_the_buffer_is_empty_by_the_margin(lc: AllTanksManualHpLocalControl) -> None:
+    """The base's empty line is the near-term RSWT (120 F here); the
+    charge runs CHARGE_END_MARGIN_F under it."""
+    running(lc)
+    set_plant(lc, buffer_f=140, tank_top_f=100)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreCharge
+    line_f = lc.charge_end_buffer_f()
+    assert line_f == 120 - lc.CHARGE_END_MARGIN_F
+    set_plant(lc, buffer_f=line_f + 1, tank_top_f=120)
+    assert lc.is_buffer_empty()
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreCharge
+    lc.sent.clear()
+    set_plant(lc, buffer_f=line_f - 1, tank_top_f=120)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    assert "DischargeStore" in events(lc)
+
+
+def test_no_charge_starts_in_a_defrost(lc: AllTanksManualHpLocalControl) -> None:
+    """Odu under DEFROST_ODU_W with the idu up is the LG's defrost; the
+    charge waits for the odu to recover. A missing odu reading does not
+    hold the charge."""
+    running(lc)
+    set_plant(lc, buffer_f=140, tank_top_f=100)
+    read_now(lc, HCN.hp_odu_pwr, 1600)
+    read_now(lc, HCN.hp_idu_pwr, 4400)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    assert events(lc) == []
+    read_now(lc, HCN.hp_odu_pwr, 3300)  # throttled, not a defrost
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreCharge
+
+
+def test_a_defrost_during_a_charge_does_not_end_it(lc: AllTanksManualHpLocalControl) -> None:
+    running(lc)
+    set_plant(lc, buffer_f=140, tank_top_f=100)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreCharge
+    read_now(lc, HCN.hp_odu_pwr, 1600)
+    read_now(lc, HCN.hp_idu_pwr, 4400)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreCharge
+
+
+def test_no_charge_starts_in_the_hour_before_a_peak(
+    lc: AllTanksManualHpLocalControl, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running(lc)
+    monkeypatch.setattr(lc, "peak_opens_soon", lambda: True)
+    set_plant(lc, buffer_f=140, tank_top_f=100)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    assert events(lc) == []
+
+
+def test_a_charge_ends_in_the_hour_before_a_peak(
+    lc: AllTanksManualHpLocalControl, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running(lc)
+    set_plant(lc, buffer_f=140, tank_top_f=100)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreCharge
+    lc.sent.clear()
+    monkeypatch.setattr(lc, "peak_opens_soon", lambda: True)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    assert "DischargeStore" in events(lc)
+    assert TurnHpOnOff.TurnOff not in events(lc)
+
+
+def test_peak_opens_soon_reads_the_tariff(lc: AllTanksManualHpLocalControl, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Off-peak with a window opening inside PRE_PEAK_BUFFER_S is soon;
+    inside the window, or with the window further off, is not."""
+    calls: list[float] = []
+
+    def window(at):
+        calls.append(at.timestamp())
+        return len(calls) == 2  # now: off-peak; an hour on: on-peak
+
+    monkeypatch.setattr(lc, "in_onpeak_window", window)
+    assert lc.peak_opens_soon()
+    assert round(calls[1] - calls[0]) == lc.PRE_PEAK_BUFFER_S
+    monkeypatch.setattr(lc, "in_onpeak_window", lambda at: True)
+    assert not lc.peak_opens_soon()
+    monkeypatch.setattr(lc, "in_onpeak_window", lambda at: False)
+    assert not lc.peak_opens_soon()
 
 
 def test_buffer_emptying_while_charging_goes_back_to_the_buffer(lc: AllTanksManualHpLocalControl) -> None:

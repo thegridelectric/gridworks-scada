@@ -1,6 +1,8 @@
 import time
+from datetime import datetime, timedelta
 from typing import Optional
 
+from actors.hydronic.shared import near_term_rswt_f
 from actors.local_control.house0.tou_base import LocalControlTouBase
 from gwsproto.enums import (
     LocalControlAllTanksEvent, LocalControlAllTanksState, LocalControlTopState,
@@ -25,13 +27,20 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
     told apart by the unit's power draw (hp-odu-pwr plus hp-idu-pwr):
 
     HpOn states, the call closed: the heat pump heats the buffer while it
-    is empty and the store while it is full, with no warm-up wait and no
-    defrost watch, until the store is hot (the last store tank's top at
-    STORE_HOT_F or the water returning to the heat pump at MAX_EWT_F).
-    The call opens, and the machine moves to the HpOff half, when an
-    on-peak window opens (the transition into it, so a unit started by
-    hand during a peak keeps running), when the store is hot, or when the
-    draw has stayed under OFF_BELOW_W for longer than OFF_HOLD_S, which
+    is empty and the store while it is full, with no warm-up wait. No
+    charge starts while the unit is in a defrost (the outdoor unit under
+    DEFROST_ODU_W); a running one is left alone. A charge runs until the buffer is empty by
+    CHARGE_END_MARGIN_F under the near-term RSWT, so the store gets the
+    whole of a charge and the buffer refills in the half hour after; no
+    charge starts, and a running one ends, in the PRE_PEAK_BUFFER_S before
+    an on-peak window opens, so the unit heats the buffer until the peak.
+    The store is hot at the last store tank's top at STORE_HOT_F or the
+    water returning to the heat pump at MAX_EWT_F; a hot store ends the
+    charge and the unit heats the buffer, and the call opens once the
+    buffer is full. The call also opens, and the machine moves to the
+    HpOff half, when an on-peak window opens (the transition into it, so
+    a unit started by hand during a peak keeps running) and when the draw
+    has stayed under OFF_BELOW_W for longer than OFF_HOLD_S, which
     outlasts the unit's defrost dips and its own short cut-outs.
 
     HpOff states, the call open: the store discharges into the buffer
@@ -53,11 +62,26 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
     read through the table in `transitions`.
     """
     TURNS_HP_OFF_AT_ONPEAK_INIT = False
-    STORE_HOT_F = 170
+    STORE_HOT_F = 180
     """The top of the last store tank at which the store is hot."""
-    MAX_EWT_F = 155
+    MAX_EWT_F = 165
     """Water returning to the heat pump at which the store is hot, whatever
-    the tank tops read."""
+    the tank tops read. At full output the unit's lift is 23 to 28 F, so
+    this return puts leaving water at the unit's own 182 to 188 F
+    compressor limit; the unit stops itself first there."""
+    DEFROST_ODU_W = 2000
+    """Outdoor-unit draw under which the unit is defrosting while it
+    runs: in a defrost the LG's odu falls to 1.3 to 2.0 kW while its idu
+    rises to 3 to 6 kW; throttled against a full buffer the odu holds
+    3.2 to 4 kW. No store charge starts in a defrost: the two stops the
+    unit made on its own (2026-12-30 05:50, 2027-01-01 08:31) followed a
+    charge that began in one."""
+    CHARGE_END_MARGIN_F = 5.0
+    """How far under the near-term RSWT the buffer top falls before a
+    store charge ends; the base's buffer-empty line is RSWT itself."""
+    PRE_PEAK_BUFFER_S = 3600
+    """How long before an on-peak window opens the unit heats the buffer
+    alone: the buffer has refilled in 30 to 60 min after a charge."""
     STORE_MARGIN_F = 5.4
     """The first store tank's top over the buffer top at which a discharge
     starts."""
@@ -90,7 +114,7 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
             {"trigger": "OnPeakStart", "source": "HpOnStoreOff", "dest": "HpOffStoreOff"},
             # HP on, store charging ===================== HP -> store
             {"trigger": "OffPeakBufferEmpty", "source": "HpOnStoreCharge", "dest": "HpOnStoreOff"},
-            {"trigger": "OffPeakStorageReady", "source": "HpOnStoreCharge", "dest": "HpOffStoreOff"},
+            {"trigger": "OffPeakStorageReady", "source": "HpOnStoreCharge", "dest": "HpOnStoreOff"},
             {"trigger": "OnPeakStart", "source": "HpOnStoreCharge", "dest": "HpOffStoreOff"},
             # HP off, store off ========================= waiting on the store or a hand
             {"trigger": "OnPeakBufferEmpty", "source": "HpOffStoreOff", "dest": "HpOffStoreDischarge"},
@@ -103,9 +127,12 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
                 {"trigger": "GoDormant", "source": state, "dest": "Dormant"}
                 for state in states if state != "Dormant"
         ] + [{"trigger": "WakeUp", "source": "Dormant", "dest": "Initializing"}]
-    """OnPeakStart is the call opening: a peak opening, the store hot by
-    the OffPeak*Ready events, or the unit sensed off. OffPeakStart is the
-    unit sensed running with the call open: a start by hand."""
+    """OnPeakStart is the call opening: a peak opening or the unit sensed
+    off; OffPeakBufferFullStorageReady is the call opening on a hot store
+    and a full buffer. OffPeakStorageReady ends a charge on a hot store.
+    OffPeakBufferEmpty ends a charge on the buffer empty by the margin or
+    a peak coming. OffPeakStart is the unit sensed running with the call
+    open: a start by hand."""
 
     def __init__(self, name: str, services: ScadaAppInterface):
         super().__init__(name, services)
@@ -236,6 +263,10 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
                 elif self.is_buffer_full():
                     if self.is_store_hot():
                         self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageReady)
+                    elif self.peak_opens_soon():
+                        self.log("On-peak within the hour: heating the buffer, no store charge")
+                    elif self.odu_in_defrost():
+                        self.log("Outdoor unit in defrost: no store charge starts")
                     else:
                         self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageNotReady)
 
@@ -245,7 +276,10 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
                     self.trigger_normal_event(LocalControlAllTanksEvent.OnPeakStart)
                 elif self.hp_sensed_off():
                     self.trigger_normal_event(LocalControlAllTanksEvent.OnPeakStart)
-                elif self.is_buffer_empty():
+                elif self.peak_opens_soon():
+                    self.log("On-peak within the hour: ending the store charge for the buffer")
+                    self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferEmpty)
+                elif self.buffer_empty_by_margin():
                     self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferEmpty)
                 elif self.is_store_hot():
                     self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakStorageReady)
@@ -342,6 +376,43 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
         self.log(f"Heat pump drawing {total} W with the call open: started by hand, closing the call")
         self.high_draw_passes = 0
         return True
+
+    # --- the peak and the charge ------------------------------------------
+
+    def peak_opens_soon(self) -> bool:
+        """Off-peak now, with an on-peak window opening within
+        PRE_PEAK_BUFFER_S."""
+        now = datetime.now(self.timezone)
+        return not self.in_onpeak_window(now) and self.in_onpeak_window(
+            now + timedelta(seconds=self.PRE_PEAK_BUFFER_S)
+        )
+
+    def odu_in_defrost(self) -> bool:
+        """The outdoor unit's live draw under DEFROST_ODU_W. False without
+        a live reading."""
+        odu = self.hp_odu_pwr_w()
+        return odu is not None and odu < self.DEFROST_ODU_W
+
+    def charge_end_buffer_f(self) -> Optional[float]:
+        """The buffer top under which a store charge ends: the base's
+        buffer-empty line (the near-term RSWT, capped at MaxEwtF less 10)
+        less CHARGE_END_MARGIN_F. None without a forecast."""
+        if self.heating_forecast is None:
+            return None
+        line_f = min(round(near_term_rswt_f(self.heating_forecast), 1), self.ops.HeatingCurve.MaxEwtF - 10)
+        return line_f - self.CHARGE_END_MARGIN_F
+
+    def buffer_empty_by_margin(self) -> bool:
+        """The buffer top (depth1) under charge_end_buffer_f(). False
+        without the reading or a forecast."""
+        line_f = self.charge_end_buffer_f()
+        top_f = self.data.latest_temperatures_f.get(HCN.buffer.depth1)
+        if line_f is None or top_f is None:
+            return False
+        if top_f < line_f:
+            self.log(f"Buffer empty by the charge margin ({HCN.buffer.depth1}: {top_f} < {line_f} F)")
+            return True
+        return False
 
     # --- the tanks ----------------------------------------------------------
 
