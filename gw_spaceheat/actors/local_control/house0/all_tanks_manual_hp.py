@@ -55,8 +55,11 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
     started by hand: the call closes again so the next peak can stop it,
     and the HpOn half resumes.
 
-    Actuator init never turns the heat pump off: a unit running across a
-    restart keeps running, and hp-boss boots with the call closed. The
+    Actuator init never turns the heat pump off and Initializing always
+    enters the HpOn half, whatever the draw reads: a unit running across
+    a restart keeps running, a unit starting up or in a short self
+    cut-out is not stopped by an open call, and a dead unit moves to
+    HpOff by the sensed-off hold. hp-boss boots with the call closed. The
     states and events are those of the AllTanks machine; their
     OnPeak/OffPeak names say nothing here, and the journal's causes are
     read through the table in `transitions`.
@@ -104,10 +107,9 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
     states = LocalControlAllTanksState.values()
 
     transitions = [
-            # Initializing: by the unit's draw, then the buffer
+            # Initializing: the HpOn half, whatever the draw reads
             {"trigger": "OffPeakBufferEmpty", "source": "Initializing", "dest": "HpOnStoreOff"},
             {"trigger": "OffPeakBufferFullStorageNotReady", "source": "Initializing", "dest": "HpOnStoreOff"},
-            {"trigger": "OffPeakBufferFullStorageReady", "source": "Initializing", "dest": "HpOffStoreOff"},
             # HP on, store off ========================== HP -> buffer
             {"trigger": "OffPeakBufferFullStorageNotReady", "source": "HpOnStoreOff", "dest": "HpOnStoreCharge"},
             {"trigger": "OffPeakBufferFullStorageReady", "source": "HpOnStoreOff", "dest": "HpOffStoreOff"},
@@ -246,10 +248,11 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
             if self.time_since_blind is not None:
                 self.time_since_blind = None
             if self.state == LocalControlAllTanksState.Initializing:
-                if self.hp_sensed_off_now():
-                    self.log("Initializing with the heat pump drawing nothing: HpOff")
-                    self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageReady)
-                elif self.is_buffer_empty():
+                # Always the HpOn half: a unit starting up, or in one of its
+                # short self cut-outs, reads under the off line for minutes,
+                # and an open call would stop it. A dead unit moves to HpOff
+                # by the sensed-off hold.
+                if self.is_buffer_empty():
                     self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferEmpty)
                 else:
                     self.trigger_normal_event(LocalControlAllTanksEvent.OffPeakBufferFullStorageNotReady)
@@ -330,16 +333,12 @@ class AllTanksManualHpLocalControl(LocalControlTouBase):
 
     # --- the unit's draw ----------------------------------------------------
 
-    def hp_sensed_off_now(self) -> bool:
-        """The draw reads under OFF_BELOW_W now. False without a live draw."""
-        total = self.total_hp_pwr_w()
-        return total is not None and total < self.OFF_BELOW_W
-
     def hp_sensed_off(self) -> bool:
         """In an HpOn state: the draw has read under OFF_BELOW_W for longer
         than OFF_HOLD_S. One Warning glitch when it has."""
         now_s = time.time()
-        if not self.hp_sensed_off_now():
+        total = self.total_hp_pwr_w()
+        if total is None or total >= self.OFF_BELOW_W:
             self.low_draw_since_s = None
             return False
         if self.low_draw_since_s is None:

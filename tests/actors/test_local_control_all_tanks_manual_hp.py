@@ -137,9 +137,14 @@ def running(lc: AllTanksManualHpLocalControl, **plant) -> None:
 
 
 def off_on_store(lc: AllTanksManualHpLocalControl) -> None:
-    """Initializing to HpOffStoreOff with the unit drawing nothing, the call
-    opened long enough ago that a draw counts."""
+    """HpOffStoreOff with the unit drawing nothing: Initializing to the
+    HpOn half, then out by the sensed-off hold; the call opened long
+    enough ago that a draw counts."""
     set_plant(lc, buffer_f=140, tank_top_f=140, hp_w=OFF_W)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    lc.engage_brain()
+    lc.low_draw_since_s = time.time() - lc.OFF_HOLD_S - 1
     lc.engage_brain()
     assert lc.state == S.HpOffStoreOff
     assert TurnHpOnOff.TurnOff in events(lc)
@@ -179,8 +184,19 @@ def test_a_running_unit_initializes_to_the_hp_on_half(lc: AllTanksManualHpLocalC
     assert TurnHpOnOff.TurnOff not in events(lc)
 
 
-def test_a_unit_drawing_nothing_initializes_to_the_hp_off_half(lc: AllTanksManualHpLocalControl) -> None:
+def test_a_unit_drawing_nothing_initializes_to_the_hp_on_half_and_leaves_by_the_hold(
+    lc: AllTanksManualHpLocalControl,
+) -> None:
+    """A unit starting up, or in a short self cut-out, reads under the off
+    line at boot; the call stays closed, and a dead unit moves to HpOff
+    once the draw has been under the line for OFF_HOLD_S."""
     set_plant(lc, buffer_f=100, tank_top_f=100, hp_w=OFF_W)
+    lc.engage_brain()
+    assert lc.state == S.HpOnStoreOff
+    assert TurnHpOnOff.TurnOff not in events(lc)
+    lc.engage_brain()  # starts the low-draw clock
+    assert lc.state == S.HpOnStoreOff
+    lc.low_draw_since_s = time.time() - lc.OFF_HOLD_S - 1
     lc.engage_brain()
     assert lc.state == S.HpOffStoreOff
     assert TurnHpOnOff.TurnOff in events(lc)
